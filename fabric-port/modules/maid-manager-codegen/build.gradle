@@ -1,0 +1,21 @@
+plugins {
+    id 'java-library'
+}
+
+repositories {
+    mavenCentral()
+}
+
+java {
+    toolchain {
+        // Minecraft 26.2 的构建 JVM/主工程使用 Java 25；避免在无网络时
+        // 由 Foojay 额外下载本机不存在的 Java 21 toolchain。
+        languageVersion = JavaLanguageVersion.of(25)
+    }
+}
+
+dependencies {
+    implementation 'com.google.auto.service:auto-service:1.1.1'
+    implementation 'com.squareup:javapoet:1.13.0'
+    annotationProcessor 'com.google.auto.service:auto-service:1.1.1'
+}

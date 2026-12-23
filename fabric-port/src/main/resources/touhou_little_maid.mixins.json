@@ -1,0 +1,46 @@
+{
+  "required": true,
+  "minVersion": "0.8",
+  "package": "com.github.tartaricacid.touhoulittlemaid.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "mixins": [
+    "ArrowMixin",
+    "BlockBurningCache",
+    "ConduitBlockEntityMixin",
+    "EntityMixin",
+    "FishingHookPredicateMixin",
+    "MixinCrossbowItem",
+    "MobInteractMixin",
+    "NavigationMixin",
+    "NodeEvaluatorBurningCacher",
+    "ParrotMixin",
+    "PersistentEntitySectionManagerMixin",
+    "PlayerMixin",
+    "ServerPlayerMixin",
+    "StructureTemplateMixin",
+    "SweetBerryBushBlockMixin",
+    "ThrownTridentMixin",
+    "accessor.ArrowAccessor",
+    "accessor.CropBlockAccessor",
+    "accessor.EntityAccessor",
+    "accessor.FenceGateBlockAccessor",
+    "accessor.LivingEntityAccessor"
+  ],
+  "client": [
+    "client.ClientPacketListenerMixin",
+    "client.DrawableGizmoPrimitives$TextMixin",
+    "client.DrawableGizmoPrimitivesMixin",
+    "client.FishingRodCastMixin",
+    "client.GizmoFeatureRendererMixin",
+    "client.GizmoFeatureRendererMixin$GlyphVisitorMixin",
+    "client.InventoryScreenMixin",
+    "client.LanguageMixin",
+    "client.LevelExtractorMixin",
+    "client.LevelRendererMixin",
+    "client.HumanoidModelMixin",
+    "client.LivingEntityRendererMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 1
+  }
+}

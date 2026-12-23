@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "id": "${mod_id}",
+  "version": "${version}",
+  "name": "TouhouLittleMaid-liequan",
+  "description": "Independent Liequan edition of Touhou Little Maid for Minecraft 26.2 Fabric.",
+  "authors": [
+    "TouhouLittleMaid-liequan"
+  ],
+  "contact": {},
+  "license": "MIT / CC BY-NC-SA 4.0",
+  "icon": "logo.png",
+  "environment": "*",
+  "entrypoints": {
+    "fabric-datagen": [
+      "com.github.tartaricacid.touhoulittlemaid.datagen.DataGenerator"
+    ],
+    "client": [
+      "cn.sh1rocu.touhoulittlemaid.client.TouhouLittleMaidFabricClient"
+    ],
+    "main": [
+      "cn.sh1rocu.touhoulittlemaid.TouhouLittleMaidFabric"
+    ],
+    "modmenu": [
+      "cn.sh1rocu.touhoulittlemaid.compat.modmenu.ModMenuApiImpl"
+    ],
+    "jade": [
+      "com.github.tartaricacid.touhoulittlemaid.compat.jade.JadePlugin"
+    ],
+    "jei_mod_plugin": [
+      "com.github.tartaricacid.touhoulittlemaid.compat.jei.MaidJeiPlugin"
+    ]
+  },
+  "mixins": [
+    "touhou_little_maid.mixins.json",
+    "touhou_little_maid_fabric.mixins.json"
+  ],
+  "accessWidener": "touhou_little_maid.classtweaker",
+  "depends": {
+    "fabricloader": ">=${loader_version}",
+    "fabric-api": ">=0.161.2",
+    "minecraft": "~${minecraft_version}",
+    "java": ">=25",
+    "forgeconfigapiport": ">=26.2.1"
+  },
+  "suggests": {
+    "cloth-config": "*",
+    "modmenu": "*",
+    "jade": "*",
+    "jei": "*"
+  },
+  "custom": {
+    "${mod_id}": {
+      "protocol": 10
+    }
+  },
+  "contributors": [
+    "TartaricAcid",
+    "Sh1roCu",
+    "Touhou Little Maid and Tsumugi contributors"
+  ],
+  "breaks": {
+    "touhou_little_maid": "*"
+  }
+}

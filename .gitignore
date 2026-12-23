@@ -1,0 +1,21 @@
+/.legacy/
+/.gradle/
+/.idea/
+/.vscode/
+/build/
+/logs/
+/run/
+/config/
+*.log
+*.pyc
+__pycache__/
+.env*
+*.jar
+!/fabric-port/gradle/wrapper/gradle-wrapper.jar
+/fabric-port/libs/client-mods/
+# Historical migration notes and private test evidence are local.
+/docs/aegis/
+/src/test/
+/fabric-port/config/
+/fabric-port/world/
+/fabric-port/mods/

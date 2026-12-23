@@ -1,0 +1,25 @@
+package com.github.tartaricacid.touhoulittlemaid.client.init;
+
+import com.github.tartaricacid.touhoulittlemaid.client.tooltip.ClientBoardStateTooltip;
+import com.github.tartaricacid.touhoulittlemaid.client.tooltip.ClientItemContainerTooltip;
+import com.github.tartaricacid.touhoulittlemaid.client.tooltip.ClientMaidTooltip;
+import com.github.tartaricacid.touhoulittlemaid.inventory.tooltip.BoardStateTooltip;
+import com.github.tartaricacid.touhoulittlemaid.inventory.tooltip.ItemContainerTooltip;
+import com.github.tartaricacid.touhoulittlemaid.inventory.tooltip.ItemMaidTooltip;
+import net.minecraft.client.gui.screens.inventory.tooltip.ClientTooltipComponent;
+import net.minecraft.world.inventory.tooltip.TooltipComponent;
+
+public class InitClientTooltip {
+    public static ClientTooltipComponent onRegisterClientTooltip(TooltipComponent component) {
+        if (component instanceof BoardStateTooltip board) {
+            return new ClientBoardStateTooltip(board.position());
+        }
+        if (component instanceof ItemMaidTooltip itemMaidTooltip) {
+            return new ClientMaidTooltip(itemMaidTooltip);
+        }
+        if (component instanceof ItemContainerTooltip itemContainerTooltip) {
+            return new ClientItemContainerTooltip(itemContainerTooltip);
+        }
+        return null;
+    }
+}

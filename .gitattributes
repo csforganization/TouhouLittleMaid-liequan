@@ -1,0 +1,9 @@
+* -text
+/gradlew text eol=lf
+/fabric-port/gradlew text eol=lf
+*.bat text eol=crlf
+*.jar binary
+*.ogg binary
+*.png binary
+*.nbt binary
+*.DAT binary

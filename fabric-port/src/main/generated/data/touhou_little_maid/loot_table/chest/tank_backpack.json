@@ -1,0 +1,65 @@
+{
+  "type": "minecraft:chest",
+  "pools": [
+    {
+      "entries": [
+        {
+          "type": "minecraft:item",
+          "functions": [
+            {
+              "components": {
+                "touhou_little_maid:tanks": {
+                  "amount": 729000,
+                  "variant": {
+                    "fluid": "minecraft:lava"
+                  }
+                }
+              },
+              "function": "minecraft:set_components"
+            }
+          ],
+          "name": "touhou_little_maid:tank_backpack"
+        },
+        {
+          "type": "minecraft:item",
+          "functions": [
+            {
+              "components": {
+                "touhou_little_maid:tanks": {
+                  "amount": 324000,
+                  "variant": {
+                    "fluid": "minecraft:lava"
+                  }
+                }
+              },
+              "function": "minecraft:set_components"
+            }
+          ],
+          "name": "touhou_little_maid:tank_backpack"
+        },
+        {
+          "type": "minecraft:item",
+          "functions": [
+            {
+              "components": {
+                "touhou_little_maid:tanks": {
+                  "amount": 243000,
+                  "variant": {
+                    "fluid": "minecraft:lava"
+                  }
+                }
+              },
+              "function": "minecraft:set_components"
+            }
+          ],
+          "name": "touhou_little_maid:tank_backpack"
+        },
+        {
+          "type": "minecraft:empty",
+          "weight": 12
+        }
+      ],
+      "rolls": 1.0
+    }
+  ]
+}

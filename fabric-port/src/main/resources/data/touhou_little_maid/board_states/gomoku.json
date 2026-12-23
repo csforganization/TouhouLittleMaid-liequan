@@ -1,0 +1,47 @@
+[
+  {
+    "tags": ["library"],
+    "display": {
+      "description": "board_state.touhou_little_maid.gomoku.moon",
+      "author": "欢乐小游戏"
+    },
+    "data": "eNpjYKAvYMTPZ8SreAgAdP8w0twTAAhFAAk, 8, 8_9",
+    "weight": 1
+  },
+  {
+    "tags": ["library"],
+    "display": {
+      "description": "board_state.touhou_little_maid.gomoku.stealth_cow",
+      "author": "欢乐小游戏"
+    },
+    "data": "eNpjYKApYGTEJ0mEyFADjBTySQcACGkACQ, 8, 10_9",
+    "weight": 1
+  },
+  {
+    "tags": ["library"],
+    "display": {
+      "description": "board_state.touhou_little_maid.gomoku.noodles",
+      "author": "欢乐小游戏"
+    },
+    "data": "eNpjYKAnYGRE4-ORZWQYhgDVh8geZiTXywAK0AAN, 12, 9_7",
+    "weight": 1
+  },
+  {
+    "tags": ["library"],
+    "display": {
+      "description": "board_state.touhou_little_maid.gomoku.square",
+      "author": "欢乐小游戏"
+    },
+    "data": "eNpjYKAzYEThMDLg4Q4RgOJqDC_Q3EsACkQACw, 10, 6_8",
+    "weight": 1
+  },
+  {
+    "tags": ["library"],
+    "display": {
+      "description": "board_state.touhou_little_maid.gomoku.bed",
+      "author": "欢乐小游戏"
+    },
+    "data": "eNpjYBhIwMjIiCbAMMQBIwaPkcaeAwAISgAJ, 8, 9_4",
+    "weight": 1
+  }
+]

@@ -1,4 +1,6 @@
-# TouhouLittleMaid-liequan
+# 车万女仆：洌泉
+
+**TouhouLittleMaid-liequan** · [下载最新版本](https://github.com/csforganization/TouhouLittleMaid-liequan/releases/latest) · [版本记录](CHANGELOG.md)
 
 洌泉独立维护的 Minecraft 26.2 Fabric 女仆模组。客户端和专服安装同一份 JAR。支持简体中文、繁体中文、日文和英文。联动范围限洌泉已有模组。
 

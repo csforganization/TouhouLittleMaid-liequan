@@ -1,4 +1,6 @@
 {
+  "modmenu.nameTranslation.touhoulittlemaid-liequan": "TouhouLittleMaid-liequan",
+  "modmenu.descriptionTranslation.touhoulittlemaid-liequan": "Minecraft 26.2 Fabric のマルチプレイに対応した、洌泉独自のメイド MOD です。",
   "jade.modName.touhou_little_maid": "TouhouLittleMaid-liequan",
   "ai.touhou_little_maid.chat.llm.empty": "利用可能な LLM サイトがありません。関連するサイトが設定されているか確認してください。",
   "ai.touhou_little_maid.chat.tts.empty": "利用可能なTTSサイトがありません。関連サイトが設定されているか確認してください。",

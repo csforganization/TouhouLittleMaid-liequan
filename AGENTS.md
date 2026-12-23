@@ -41,7 +41,7 @@
 
 ## 独立工程
 
-- 当前仓库只开发 TouhouLittleMaid-liequan，主分支为 main。旧 Forge 工程及其 Git 历史保存在本机 `.legacy/forge/`。归档只用于对照，不从原远程同步或发布。
+- 当前仓库只开发《车万女仆：洌泉》（TouhouLittleMaid-liequan），主分支为 main。旧 Forge 工程及其 Git 历史保存在本机 `.legacy/forge/`。归档只用于对照，不从原远程同步或发布。
 - 活动 Gradle 工程为 `fabric-port/`，根目录的 `./gradlew` 直接转发到该工程。使用 JDK 25、Minecraft 26.2、Fabric Loader 0.20.1。具体依赖以 `fabric-port/gradle.properties` 和 `fabric-port/build.gradle` 为准。
 - `TouhouLittleMaid.FABRIC_ID` 用于加载器、配置和版本查询。`TouhouLittleMaid.MOD_ID` 保持为 `touhou_little_maid`，供存档、注册表、网络和资源使用。不得批量重命名旧标识。
 - 只支持洌泉已有联动和中日英。客户端与服务端安装同一 JAR。版本号、标签和配置迁移见根目录 README.md。

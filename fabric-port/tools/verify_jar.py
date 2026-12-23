@@ -193,7 +193,13 @@ def verify():
         check_language_files(names)
         for lang in LOCALES:
             text = json.loads(jar.read(f'assets/{MOD_ID}/lang/{lang}.json'))
-            require(text.get(f'jade.modName.{MOD_ID}') == meta['name'], f'Incorrect Jade name: {lang}')
+            title = {'zh_cn': '车万女仆：洌泉', 'zh_tw': '車萬女僕：洌泉'}.get(lang, meta['name'])
+            require(text.get(f'jade.modName.{MOD_ID}') == text.get(f'modmenu.nameTranslation.{FABRIC_ID}') == title,
+                    f'Incorrect Jade or Mod Menu name: {lang}')
+            if lang.startswith('zh'):
+                require(text.get(f'key.category.{MOD_ID}.main') == title and
+                        all(text[f'item_group.{MOD_ID}.{tab}'].startswith(title + '丨')
+                            for tab in ('main', 'chair', 'garage_kit')), f'Incorrect category name: {lang}')
             for key, args in [('success', 1), ('full', 0)]:
                 value = text.get(f'message.{MOD_ID}.maid_backup.file.{key}')
                 require(value and value.count('%s') == args, f'Invalid backup translation: {lang} {key}')

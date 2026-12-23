@@ -1,4 +1,6 @@
 {
+  "modmenu.nameTranslation.touhoulittlemaid-liequan": "TouhouLittleMaid-liequan",
+  "modmenu.descriptionTranslation.touhoulittlemaid-liequan": "Independent Liequan edition of Touhou Little Maid for Minecraft 26.2 Fabric multiplayer.",
   "jade.modName.touhou_little_maid": "TouhouLittleMaid-liequan",
   "ai.touhou_little_maid.chat.llm.empty": "There are no LLM sites available, check if the relevant sites are configured",
   "ai.touhou_little_maid.chat.tts.empty": "There are no TTS sites available, check if the relevant sites are configured",

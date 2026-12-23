@@ -107,7 +107,7 @@ public final class CompatProbe implements ClientModInitializer {
                 String frame = jadeFrames[jadeFrame];
                 if (!capture(mc, frame)) return;
                 if (jade.contains("entity.touhou_little_maid.") || jade.contains("model.touhou_little_maid.")
-                        || !jade.contains("农场") || !jade.contains("TouhouLittleMaid-liequan")) throw new AssertionError("Untranslated Jade tooltip: " + jade);
+                        || !jade.contains("农场") || !jade.contains("车万女仆：洌泉")) throw new AssertionError("Untranslated Jade tooltip: " + jade);
                 System.out.println("TLM_COMPAT frame=" + frame + " immune=" + farmer.getSyncInvulnerable()
                         + " Jade " + jade.replace('\n', ' '));
                 if (++jadeFrame < jadeFrames.length) {
@@ -145,10 +145,11 @@ public final class CompatProbe implements ClientModInitializer {
                     return;
                 }
                 var screen = ModMenu.getConfigScreen("touhoulittlemaid-liequan", null);
-                if (screen == null || !range || !screen.getTitle().getString().equals("Touhou Little Maid")) {
+                String name = ModMenu.MODS.get("touhoulittlemaid-liequan").getTranslatedName();
+                if (screen == null || !range || !name.equals("车万女仆：洌泉") || !screen.getTitle().getString().equals(name)) {
                     throw new AssertionError("Mod Menu did not return the maid Cloth settings");
                 }
-                System.out.println("TLM_COMPAT Cloth screen=" + screen.getClass().getName());
+                System.out.println("TLM_COMPAT Cloth screen=" + screen.getClass().getName() + " title=" + name);
                 mc.gui.setScreen(screen);
                 step = Step.CLOTH;
                 delay = 12;

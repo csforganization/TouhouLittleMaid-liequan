@@ -21,7 +21,7 @@ import java.util.List;
 
 public class MenuIntegration {
     public static ConfigBuilder getConfigBuilder() {
-        ConfigBuilder root = ConfigBuilder.create().setTitle(Component.literal("Touhou Little Maid"));
+        ConfigBuilder root = ConfigBuilder.create().setTitle(Component.translatable("modmenu.nameTranslation.touhoulittlemaid-liequan"));
         root.setGlobalized(true);
         root.setGlobalizedExpanded(false);
         ConfigEntryBuilder entryBuilder = root.entryBuilder();

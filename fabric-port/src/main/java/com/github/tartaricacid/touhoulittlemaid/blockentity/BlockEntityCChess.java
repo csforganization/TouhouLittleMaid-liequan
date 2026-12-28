@@ -54,7 +54,7 @@ public class BlockEntityCChess extends BlockEntityBoard {
         if (history.load(input, BoardPosition.Type.XIANGQI, fen, chessCounter, outcome) instanceof BoardPosition.Xiangqi game) {
             chessData = game.position();
         } else {
-            chessData.fromFen(fen);
+            recoverBoard(input);
         }
     }
 
@@ -73,6 +73,7 @@ public class BlockEntityCChess extends BlockEntityBoard {
 
     @Override
     public void reset() {
+        match().clear(false);
         this.chessData.fromFen(CChessUtil.INIT);
         resetFlags();
     }

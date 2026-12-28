@@ -1,5 +1,6 @@
 package com.github.tartaricacid.touhoulittlemaid.datagen.builder;
 
+import com.github.tartaricacid.touhoulittlemaid.crafting.AltarPower;
 import com.github.tartaricacid.touhoulittlemaid.crafting.AltarRecipe;
 import com.github.tartaricacid.touhoulittlemaid.util.migrate.EntityTypeUtil;
 import com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil;
@@ -29,7 +30,7 @@ public class AltarRecipeBuilder implements RecipeBuilder {
 
     private final List<Ingredient> ingredients;
     private final ItemStackTemplate result;
-    private float power;
+    private AltarPower power;
     private Identifier entityType;
     private String langKey;
 
@@ -39,7 +40,7 @@ public class AltarRecipeBuilder implements RecipeBuilder {
 
     public AltarRecipeBuilder(HolderGetter<Item> items, ItemStackTemplate result) {
         this.items = items;
-        this.power = 0;
+        this.power = AltarPower.fixed(0);
         this.result = result;
         this.entityType = BuiltInRegistries.ENTITY_TYPE.getKey(EntityTypeUtil.item());
         this.ingredients = Lists.newArrayList();
@@ -89,7 +90,12 @@ public class AltarRecipeBuilder implements RecipeBuilder {
     }
 
     public AltarRecipeBuilder power(float power) {
-        this.power = power;
+        this.power = AltarPower.fixed(power);
+        return this;
+    }
+
+    public AltarRecipeBuilder fullPower() {
+        this.power = AltarPower.FULL;
         return this;
     }
 

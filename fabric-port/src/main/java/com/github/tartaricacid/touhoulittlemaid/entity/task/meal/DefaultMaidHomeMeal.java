@@ -8,7 +8,6 @@ import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.event.MaidMealRegConfigEvent;
 import com.github.tartaricacid.touhoulittlemaid.network.NetworkHandler;
 import com.github.tartaricacid.touhoulittlemaid.network.message.SpawnParticlePackage;
-import net.minecraft.core.component.DataComponents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.food.FoodProperties;
 import net.minecraft.world.item.ItemStack;
@@ -29,7 +28,17 @@ public class DefaultMaidHomeMeal implements IMaidMeal {
 
     @Override
     public void onMaidEat(EntityMaid maid, ItemStack stack, InteractionHand hand) {
-        FoodProperties foodProperties = stack.get(DataComponents.FOOD);
+        FoodProperties foodProperties = MealItems.nutrition(stack);
+        if (foodProperties == null && MealItems.isDrink(stack)) {
+            maid.getMaidBauble().fireEvent((b, s) -> {
+                b.onMaidEat(maid, s, stack, MaidMealType.HOME_MEAL);
+                return false;
+            });
+            maid.startUsingItem(hand);
+            // 自带饮用逻辑的茶酒也占用正常餐次，不额外增加好感。
+            if (maid.isUsingItem()) maid.getFavorabilityManager().apply(Type.HOME_MEAL, 0);
+            return;
+        }
         if (foodProperties != null) {
             // 调用饰品
             maid.getMaidBauble().fireEvent((b, s) -> {

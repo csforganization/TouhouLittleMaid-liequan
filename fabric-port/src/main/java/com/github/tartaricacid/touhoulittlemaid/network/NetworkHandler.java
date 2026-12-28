@@ -2,6 +2,7 @@ package com.github.tartaricacid.touhoulittlemaid.network;
 
 import cn.sh1rocu.touhoulittlemaid.util.PacketDistributor;
 import cn.sh1rocu.touhoulittlemaid.util.neoforge.network.AdvancedAddEntityPayload;
+import com.github.tartaricacid.touhoulittlemaid.admin.MaidBrowser;
 import com.github.tartaricacid.touhoulittlemaid.debug.target.DebugClientRenderEvent;
 import com.github.tartaricacid.touhoulittlemaid.network.message.*;
 import com.github.tartaricacid.touhoulittlemaid.network.message.ai.*;
@@ -20,6 +21,7 @@ import net.minecraft.world.entity.Entity;
 
 public class NetworkHandler {
     public static void registerPackets() {
+        MaidBrowser.init();
         registerC2SPackets();
         registerS2CPackets();
     }
@@ -39,6 +41,10 @@ public class NetworkHandler {
         ClientPlayNetworking.registerGlobalReceiver(ItemBreakPackage.TYPE, ItemBreakPackage::handle);
         ClientPlayNetworking.registerGlobalReceiver(SpawnParticlePackage.TYPE, SpawnParticlePackage::handle);
         ClientPlayNetworking.registerGlobalReceiver(SyncDataPackage.TYPE, SyncDataPackage::handle);
+        ClientPlayNetworking.registerGlobalReceiver(AdminSettingsPackage.TYPE, AdminSettingsPackage::handle);
+        ClientPlayNetworking.registerGlobalReceiver(MaidBrowserPackage.TYPE, MaidBrowserPackage::handle);
+        ClientPlayNetworking.registerGlobalReceiver(MaidNamesPackage.TYPE, MaidNamesPackage::handle);
+        ClientPlayNetworking.registerGlobalReceiver(ChefCatalogPackage.TYPE, ChefCatalogPackage::handle);
         ClientPlayNetworking.registerGlobalReceiver(OpenBeaconGuiPackage.TYPE, OpenBeaconGuiPackage::handle);
         ClientPlayNetworking.registerGlobalReceiver(BeaconAbsorbPackage.TYPE, BeaconAbsorbPackage::handle);
         ClientPlayNetworking.registerGlobalReceiver(OpenSwitcherGuiPackage.TYPE, OpenSwitcherGuiPackage::handle);
@@ -56,6 +62,7 @@ public class NetworkHandler {
         ClientPlayNetworking.registerGlobalReceiver(AdvancedAddEntityPayload.TYPE, AdvancedAddEntityPayload::handle);
         ClientPlayNetworking.registerGlobalReceiver(OpenPlayerInventoryPackage.TYPE, OpenPlayerInventoryPackage::handle);
         ClientPlayNetworking.registerGlobalReceiver(MaidAnimationPackage.TYPE, MaidAnimationPackage::handle);
+        ClientPlayNetworking.registerGlobalReceiver(WorkHandPackage.TYPE, WorkHandPackage::handle);
         ClientPlayNetworking.registerGlobalReceiver(PlayMaidSoundAtPosPackage.TYPE, PlayMaidSoundAtPosPackage::handle);
         ClientPlayNetworking.registerGlobalReceiver(CuriosS2CUpdatePacket.TYPE, CuriosS2CUpdatePacket::handle);
         ClientPlayNetworking.registerGlobalReceiver(SyncBaublePackage.TYPE, SyncBaublePackage::handle);
@@ -71,6 +78,10 @@ public class NetworkHandler {
         registerS2CPacket(ItemBreakPackage.TYPE, ItemBreakPackage.STREAM_CODEC);
         registerS2CPacket(SpawnParticlePackage.TYPE, SpawnParticlePackage.STREAM_CODEC);
         registerS2CPacket(SyncDataPackage.TYPE, SyncDataPackage.STREAM_CODEC);
+        registerS2CPacket(AdminSettingsPackage.TYPE, AdminSettingsPackage.STREAM_CODEC);
+        registerS2CPacket(MaidBrowserPackage.TYPE, MaidBrowserPackage.STREAM_CODEC);
+        registerS2CPacket(MaidNamesPackage.TYPE, MaidNamesPackage.STREAM_CODEC);
+        registerS2CPacket(ChefCatalogPackage.TYPE, ChefCatalogPackage.STREAM_CODEC);
         registerS2CPacket(OpenBeaconGuiPackage.TYPE, OpenBeaconGuiPackage.STREAM_CODEC);
         registerS2CPacket(BeaconAbsorbPackage.TYPE, BeaconAbsorbPackage.STREAM_CODEC);
         registerS2CPacket(OpenSwitcherGuiPackage.TYPE, OpenSwitcherGuiPackage.STREAM_CODEC);
@@ -88,6 +99,7 @@ public class NetworkHandler {
         registerS2CPacket(AdvancedAddEntityPayload.TYPE, AdvancedAddEntityPayload.STREAM_CODEC);
         registerS2CPacket(OpenPlayerInventoryPackage.TYPE, OpenPlayerInventoryPackage.STREAM_CODEC);
         registerS2CPacket(MaidAnimationPackage.TYPE, MaidAnimationPackage.STREAM_CODEC);
+        registerS2CPacket(WorkHandPackage.TYPE, WorkHandPackage.STREAM_CODEC);
         registerS2CPacket(PlayMaidSoundAtPosPackage.TYPE, PlayMaidSoundAtPosPackage.STREAM_CODEC);
         registerS2CPacket(CuriosS2CUpdatePacket.TYPE, CuriosS2CUpdatePacket.STREAM_CODEC);
         registerS2CPacket(SyncBaublePackage.TYPE, SyncBaublePackage.STREAM_CODEC);
@@ -121,6 +133,10 @@ public class NetworkHandler {
         registerC2SPacket(SetAttackListPackage.TYPE, SetAttackListPackage.STREAM_CODEC, SetAttackListPackage::handle);
         registerC2SPacket(RefreshMaidBrainPackage.TYPE, RefreshMaidBrainPackage.STREAM_CODEC, RefreshMaidBrainPackage::handle);
         registerC2SPacket(MaidSubConfigPackage.TYPE, MaidSubConfigPackage.STREAM_CODEC, MaidSubConfigPackage::handle);
+        registerC2SPacket(AdminEditPackage.TYPE, AdminEditPackage.STREAM_CODEC, AdminEditPackage::handle);
+        registerC2SPacket(MaidBrowserAction.TYPE, MaidBrowserAction.STREAM_CODEC, MaidBrowserAction::handle);
+        registerC2SPacket(MaidNameFilterPackage.TYPE, MaidNameFilterPackage.STREAM_CODEC, MaidNameFilterPackage::handle);
+        registerC2SPacket(ChefChoicePackage.TYPE, ChefChoicePackage.STREAM_CODEC, ChefChoicePackage::handle);
         registerC2SPacket(CChessToServerPackage.TYPE, CChessToServerPackage.STREAM_CODEC, CChessToServerPackage::handle);
         registerC2SPacket(WChessToServerPackage.TYPE, WChessToServerPackage.STREAM_CODEC, WChessToServerPackage::handle);
         registerC2SPacket(SendUserChatPackage.TYPE, SendUserChatPackage.STREAM_CODEC, SendUserChatPackage::handle);

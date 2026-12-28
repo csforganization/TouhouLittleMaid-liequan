@@ -90,6 +90,17 @@ def expected_recipes(forge):
             expected['altar', bed] = (1, 0.2, Counter({f'minecraft:{color}_wool': 3, '#minecraft:planks': 3}))
         expected['minecraft:crafting_shapeless', bed] = (
             1, None, Counter([f'#{MOD_ID}:maid_bed', f'#c:dyes/{color}']))
+    for name, items in {
+        'ibuki_gourd': 'heart_of_the_sea nautilus_shell sponge pumpkin cauldron hopper',
+        'mini_hakkero': 'netherite_ingot blaze_rod fire_charge blast_furnace crying_obsidian comparator',
+        'alice_doll': 'totem_of_undying armor_stand string red_wool observer crafter',
+        'inventory_astrolabe': 'recovery_compass shulker_shell ender_eye lodestone amethyst_block hopper',
+        'scarlet_chef_hat': ('white_wool kaleidoscope_cookery:kitchen_shovel enchanted_golden_apple '
+                             'netherite_block nether_star heavy_core'),
+        'recall_bell': 'bell recovery_compass echo_shard ender_eye ghast_tear nether_star',
+    }.items():
+        ingredients = Counter(key if ':' in key else 'minecraft:' + key for key in items.split())
+        expected['altar', f'{MOD_ID}:{name}'] = (1, 'max', ingredients)
     return expected
 
 

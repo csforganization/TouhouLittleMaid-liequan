@@ -6,6 +6,7 @@ import com.github.tartaricacid.touhoulittlemaid.data.PowerAttachment;
 import com.github.tartaricacid.touhoulittlemaid.entity.data.*;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentRegistry;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.block.entity.BlockEntity;
 
 import java.lang.ref.WeakReference;
@@ -21,6 +22,9 @@ public interface InitDataAttachment {
     AttachmentType<MaidNumAttachment> MAID_NUM = MaidNumAttachment.TYPE;
     AttachmentType<PowerAttachment> POWER_NUM = PowerAttachment.TYPE;
     AttachmentType<ChatTokensAttachment> CHAT_TOKENS = ChatTokensAttachment.TYPE;
+    // 只随异常玩家存档，绝不向客户端同步旧值或附件正文。重生与换维度继续保留。
+    AttachmentType<CompoundTag> HELD_PLAYER_DATA = AttachmentRegistry.create(modLoc("held_player_data"),
+            builder -> builder.persistent(CompoundTag.CODEC).copyOnDeath());
     // 仅服务端当前玩家对象持有，不存盘、不同步、不在重生时复制，也不保留区块。
     AttachmentType<WeakReference<BlockEntity>> BLOCK_EDITOR = AttachmentRegistry.create(modLoc("block_editor"));
 
@@ -40,6 +44,9 @@ public interface InitDataAttachment {
     AttachmentType<AttackListData> ATTACK_LIST = AttackListData.TYPE;
     // 背包类型
     AttachmentType<BackpackData> BACKPACK = BackpackData.TYPE;
+    // 原 26.2 Fabric 专服保存的功能背包。只在读档时消费，不初始化、不同步。
+    AttachmentType<CompoundTag> LEGACY_BACKPACK = AttachmentRegistry.createPersistent(
+            modLoc("backpack_state"), CompoundTag.CODEC);
     // 对弈记录和当前对弈状态
     AttachmentType<GameData> GAME = GameData.TYPE;
 }

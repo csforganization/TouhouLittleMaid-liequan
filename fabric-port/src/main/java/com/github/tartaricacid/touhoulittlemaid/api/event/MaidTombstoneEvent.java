@@ -12,7 +12,8 @@ public class MaidTombstoneEvent extends CancellableEvent {
     private final EntityMaid maid;
     private final EntityTombstone tombstone;
 
-    public static final Event<Callback> CALLBACK = EventFactory.createWithPhases(Callback.class, callbacks -> event -> {
+    public static final Callback EMPTY = event -> {};
+    public static final Event<Callback> CALLBACK = EventFactory.createWithPhases(Callback.class, callbacks -> callbacks.length == 0 ? EMPTY : event -> {
         for (Callback callback : callbacks) {
             callback.onTombstone(event);
         }

@@ -1,5 +1,6 @@
 package com.github.tartaricacid.touhoulittlemaid.network.message;
 
+import com.github.tartaricacid.touhoulittlemaid.config.ServerConfig;
 import com.github.tartaricacid.touhoulittlemaid.advancements.maid.TriggerType;
 import com.github.tartaricacid.touhoulittlemaid.api.event.MaidTaskEnableEvent;
 import com.github.tartaricacid.touhoulittlemaid.api.task.IMaidTask;
@@ -47,7 +48,7 @@ public record MaidTaskPackage(int id, int containerId, Identifier uid) implement
             EntityMaid maid = menu.getMaid();
             // An unknown request is not an explicit choice of idle. Saved task fallback is separate.
             IMaidTask task = TaskManager.findTask(message.uid).orElse(null);
-            if (task == null) {
+            if (task == null || ServerConfig.taskDisabled(message.uid.toString())) {
                 return;
             }
             boolean idle = task == TaskManager.getIdleTask();

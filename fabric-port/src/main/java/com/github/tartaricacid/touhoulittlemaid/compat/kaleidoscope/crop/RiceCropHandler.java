@@ -1,53 +1,69 @@
 package com.github.tartaricacid.touhoulittlemaid.compat.kaleidoscope.crop;
 
 import com.github.tartaricacid.touhoulittlemaid.api.task.ISpecialCropHandler;
+import com.github.tartaricacid.touhoulittlemaid.datagen.tag.TagBlock;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import com.github.tartaricacid.touhoulittlemaid.entity.passive.WorkHand;
 import com.github.tartaricacid.touhoulittlemaid.entity.task.crop.SpecialCropManager;
-import com.github.ysbbbbbb.kaleidoscopecookery.block.crop.RiceCropBlock;
-import com.github.ysbbbbbb.kaleidoscopecookery.init.ModBlocks;
-import com.github.ysbbbbbb.kaleidoscopecookery.init.ModItems;
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.resources.Identifier;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.BlockItem;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.LevelEvent;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.IntegerProperty;
 import net.minecraft.world.level.gameevent.GameEvent;
-import org.jetbrains.annotations.NotNull;
+import net.minecraft.world.phys.BlockHitResult;
+import net.minecraft.world.phys.Vec3;
 
-public class RiceCropHandler implements ISpecialCropHandler {
+public final class RiceCropHandler implements ISpecialCropHandler {
     public static void addCropHandlers(SpecialCropManager manager) {
-        RiceCropHandler handler = new RiceCropHandler();
-        manager.addSeed(ModItems.RICE_SEED, handler);
-        manager.addSeed(ModItems.WILD_RICE_SEED, handler);
-        manager.addCrop(ModBlocks.RICE_CROP, handler);
+        var handler = new RiceCropHandler();
+        for (String id : new String[]{"kaleidoscope_cookery:rice", "kaleidoscope_cookery:wild_rice", "farmersdelight:rice"}) {
+            BuiltInRegistries.ITEM.getOptional(Identifier.parse(id)).ifPresent(seed -> manager.addSeed(seed, handler));
+        }
+        BuiltInRegistries.BLOCK.getOptional(Identifier.parse("kaleidoscope_cookery:rice_crop"))
+                .ifPresent(block -> manager.addCrop(block, handler));
     }
 
     @Override
-    public boolean isSeed(@NotNull ItemStack stack) {
-        // 由于种植特殊，暂时无法种植，只能玩家种植
-        return false;
+    public boolean canHarvest(EntityMaid maid, BlockPos pos, BlockState crop) {
+        var properties = crop.getBlock().getStateDefinition();
+        return properties.getProperty("location") instanceof IntegerProperty part && crop.getValue(part) == 0
+                && properties.getProperty("age") instanceof IntegerProperty age && crop.getValue(age).equals(age.getPossibleValues().getLast());
     }
 
     @Override
-    public boolean canHarvest(@NotNull EntityMaid maid, @NotNull BlockPos cropPos, @NotNull BlockState cropState) {
-        int location = cropState.getValue(RiceCropBlock.LOCATION);
-        return location == RiceCropBlock.DOWN && cropState.getValue(RiceCropBlock.AGE) >= RiceCropBlock.MAX_AGE;
+    public void harvest(EntityMaid maid, BlockPos pos, BlockState crop, boolean destroy) {
+        if (!canHarvest(maid, pos, crop)) return;
+        var age = (IntegerProperty) crop.getBlock().getStateDefinition().getProperty("age");
+        var reset = crop.setValue(age, age.getPossibleValues().getFirst());
+        if (reset == crop || !maid.level.isLoaded(pos) || maid.level.getBlockState(pos) != crop) return;
+        try (var hand = WorkHand.forHarvest(maid)) {
+            if (!maid.level.setBlock(pos, reset, Block.UPDATE_ALL)) return;
+            maid.dropResourcesToMaidInv(crop, maid.level, pos, null, maid.getMainHandItem());
+            hand.swing();
+        }
+        maid.level.levelEvent(LevelEvent.PARTICLES_DESTROY_BLOCK, pos, Block.getId(crop));
+        maid.level.gameEvent(maid, GameEvent.BLOCK_CHANGE, pos);
     }
 
     @Override
-    public void harvest(@NotNull EntityMaid maid, @NotNull BlockPos cropPos, @NotNull BlockState cropState, boolean isDestroyMode) {
-        // 无视 isDestroyMode，直接收获
-        maid.dropResourcesToMaidInv(cropState, maid.level, cropPos, null, maid.getMainHandItem());
-        maid.level.levelEvent(LevelEvent.PARTICLES_DESTROY_BLOCK, cropPos, Block.getId(cropState));
-        // 直接设置 Age 为 0
-        cropState = cropState.setValue(RiceCropBlock.AGE, 0);
-        maid.level.setBlock(cropPos, cropState, Block.UPDATE_ALL);
-        maid.level.gameEvent(maid, GameEvent.BLOCK_CHANGE, cropPos);
-    }
-
-    @Override
-    public boolean canPlant(@NotNull EntityMaid maid, @NotNull BlockPos basePos, @NotNull BlockState baseState, @NotNull ItemStack seed) {
-        // 由于种植特殊，暂时无法种植，只能玩家种植后，女仆右键收获
-        return false;
+    public boolean canPlant(EntityMaid maid, BlockPos basePos, BlockState base, ItemStack seed) {
+        BlockPos pos = basePos.above();
+        var level = maid.level();
+        if (!(seed.getItem() instanceof BlockItem item) || !level.getBlockState(pos).is(Blocks.WATER)
+                || !level.getFluidState(pos).isSource() || !level.getBlockState(pos.above()).isAir()) return false;
+        // 两系水稻的净空、土壤及上层规则不同，使用各自的放置判定。
+        var hit = new BlockHitResult(Vec3.atCenterOf(pos), Direction.UP, pos, false);
+        var context = new BlockPlaceContext(level, null, InteractionHand.MAIN_HAND, seed, hit);
+        var planted = item.getBlock().getStateForPlacement(context);
+        return planted != null && !planted.is(TagBlock.MAID_FARM_EXCLUDED) && planted.canSurvive(level, pos);
     }
 }

@@ -2,7 +2,7 @@
 
 from menu_smoke import OWNER
 from picnic_smoke import BASKET, DROPS, advance, count, mat
-from smoke import entity_data_for, prepare_server, require, server, verify
+from smoke import entity_data_for, prepare_entity_chunk, prepare_server, require, server, verify
 from task_smoke import match
 
 PAD = 'touhou_little_maid:picnic_mat'
@@ -25,6 +25,8 @@ def pad(game):
 def blast(game, pos):
     game.command(f'summon minecraft:tnt {pos} {{fuse:2s}}', 'Summoned new')
     require(count(game, '@e[type=minecraft:tnt]') == 1, 'No TNT')
+    fuse = entity_data_for(game, '@e[type=minecraft:tnt,limit=1]', 'fuse')
+    require(fuse in ('2', '2s'), 'Unexpected fuse ' + fuse)
     advance(game, 20)
     require(not count(game, '@e[type=minecraft:tnt]') and not count(game, SEATS), 'TNT or seats remain')
     require(match(game, 'blocks 6 80 6 10 80 10 6 87 6 all'), 'Not all 25 positions returned to air')
@@ -93,7 +95,7 @@ def run():
     with server(work, cp, 'dinner', port) as game:
         game.command('forceload add 0 0', 'to be force loaded')
         game.command('tick freeze', 'The game is frozen')
-        advance(game)
+        prepare_entity_chunk(game)
         game.command('fill 0 79 0 15 79 15 obsidian', 'Successfully filled')
         game.command('gamerule minecraft:block_drops false', 'block_drops.*false')
         pad(game)
@@ -113,7 +115,8 @@ def run():
         print('PASS: five day-shift maids, zero working diners, four idle diners, 11 -> 7 tagged apples')
     with server(work, cp, 'dining-reload', port) as game:
         game.command('tick freeze', 'The game is frozen')
-        advance(game, 160)
+        prepare_entity_chunk(game)
+        advance(game, 60)
         after, restored = seating(game)
         require(ids == after and rides.keys() == restored.keys(), 'Seat or maid identity changed')
         for uid, (seat, favor, meal, sit) in restored.items():
@@ -123,7 +126,7 @@ def run():
         blast(game, '8.5 80.1 8.5')
         drop = returned(game)
     with server(work, cp, 'after-blast', port) as game:
-        advance(game)
+        prepare_entity_chunk(game)
         require(returned(game) == drop and match(game, 'blocks 6 80 6 10 80 10 6 87 6 all'), 'Changed on restart')
     print('PASS: center blast, no seats, five maids, same single basket with seven marked apples after restart')
 

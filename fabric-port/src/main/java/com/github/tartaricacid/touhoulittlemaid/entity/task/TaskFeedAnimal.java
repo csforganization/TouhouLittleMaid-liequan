@@ -4,13 +4,14 @@ import com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil;
 import com.github.tartaricacid.touhoulittlemaid.api.task.IAttackTask;
 import com.github.tartaricacid.touhoulittlemaid.config.subconfig.MaidConfig;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidFeedAnimalTask;
+import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidHerdRoute;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidMeleeAttack;
 import com.github.tartaricacid.touhoulittlemaid.entity.misc.MonsterType;
+import com.github.tartaricacid.touhoulittlemaid.entity.backpack.data.WorkInventory;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.init.InitSounds;
 import com.github.tartaricacid.touhoulittlemaid.inventory.container.AbstractMaidContainer;
 import com.github.tartaricacid.touhoulittlemaid.inventory.container.task.DefaultMaidTaskConfigContainer;
-import com.github.tartaricacid.touhoulittlemaid.util.ItemsUtil;
 import com.github.tartaricacid.touhoulittlemaid.util.SoundUtil;
 import com.google.common.base.Predicates;
 import com.google.common.collect.Lists;
@@ -22,7 +23,6 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.MenuProvider;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.Mob;
 import net.minecraft.world.entity.ai.attributes.Attributes;
@@ -63,14 +63,16 @@ public class TaskFeedAnimal implements IAttackTask {
 
     @Override
     public List<Pair<Integer, BehaviorControl<? super EntityMaid>>> createBrainTasks(EntityMaid maid) {
-        BehaviorControl<EntityMaid> supplementedTask = StartAttacking.create((level, e) -> hasAssaultWeapon(e), (level, e) -> findFirstValidAttackTarget(e));
+        var search = new HerdSearch();
+        BehaviorControl<EntityMaid> supplementedTask = StartAttacking.create((level, e) -> hasAssaultWeapon(e),
+                (level, e) -> search.find(e, level.getGameTime()));
         BehaviorControl<EntityMaid> findTargetTask = StopAttackingIfTargetInvalid.create(
                 (level, target) -> !hasAssaultWeapon(maid) || farAway(target, maid));
         BehaviorControl<Mob> moveToTargetTask = SetWalkTargetFromAttackTargetIfTargetOutOfReach.create(0.6f);
         BehaviorControl<EntityMaid> attackTargetTask = MaidMeleeAttack.create(20);
 
         return Lists.newArrayList(
-                Pair.of(5, new MaidFeedAnimalTask(0.6f, MaidConfig.FEED_ANIMAL_MAX_NUMBER.get())),
+                Pair.of(5, new MaidFeedAnimalTask(0.6f, () -> MaidConfig.FEED_ANIMAL_MAX_NUMBER.get())),
                 Pair.of(6, supplementedTask),
                 Pair.of(6, findTargetTask),
                 Pair.of(6, moveToTargetTask),
@@ -78,32 +80,54 @@ public class TaskFeedAnimal implements IAttackTask {
         );
     }
 
-    private Optional<? extends LivingEntity> findFirstValidAttackTarget(EntityMaid maid) {
-        if (!hasSurplus(maid)) {
-            return Optional.empty();
+    // 每个大脑独立，只给没有找到目标的自动筛选留出至多 4 刻间隔。指定目标和已在攻击的目标照常逐次复核。
+    private final class HerdSearch {
+        private long retry;
+        private long revision;
+
+        Optional<? extends LivingEntity> find(EntityMaid maid, long time) {
+            long current = maid.getItemManager().backpackRevision();
+            if (time < retry && current == revision) return Optional.empty();
+            var target = findFirstValidAttackTarget(maid);
+            if (target.isEmpty()) {
+                retry = time + 4 - Math.floorMod(time + maid.getId(), 4);
+                revision = current;
+            } else {
+                retry = 0;
+            }
+            return target;
         }
-        return getEntities(maid).find(e -> isLivestock(maid, e))
-                .filter(maid::canPathReach)
-                .findFirst();
+    }
+
+    private Optional<? extends LivingEntity> findFirstValidAttackTarget(EntityMaid maid) {
+        if (!hasSurplus(maid)) return Optional.empty();
+        List<ItemStack> samples = null;
+        var route = new MaidHerdRoute();
+        for (var entity : getEntities(maid).findAll(e -> eligible(maid, e))) {
+            if (samples == null) {
+                samples = WorkInventory.samples(maid, maid.getAvailableInv(false));
+                if (samples.isEmpty()) return Optional.empty();
+            }
+            if (MaidFeedAnimalTask.eats((Animal) entity, samples) && route.reachableFirst(maid, entity)) return Optional.of(entity);
+        }
+        return Optional.ofNullable(route.alternative(maid));
     }
 
     private boolean hasSurplus(EntityMaid maid) {
-        int threshold = MaidConfig.FEED_ANIMAL_MAX_NUMBER.get() - 2;
-        return getEntities(maid).find(e -> e instanceof Animal && e.isAlive() && maid.isWithinHome(e.blockPosition()))
-                .limit(threshold).count() == threshold;
+        return MaidFeedAnimalTask.reachedLimit(getEntities(maid), maid, MaidConfig.FEED_ANIMAL_MAX_NUMBER.get() - 2);
     }
 
-    private boolean isLivestock(EntityMaid maid, LivingEntity target) {
+    private boolean eligible(EntityMaid maid, LivingEntity target) {
         return target instanceof Animal animal && animal.isAlive() && maid.isWithinHome(animal.blockPosition())
                 && animal.getAge() == 0 && animal.canFallInLove()
-                && IAttackTask.attackType(maid, target) != MonsterType.FRIENDLY
-                && ItemsUtil.isStackIn(maid.getAvailableInv(false), animal::isFood);
+                && IAttackTask.attackType(maid, target) != MonsterType.FRIENDLY;
     }
 
     @Override
     public boolean canAttack(EntityMaid maid, LivingEntity target) {
         // 指定目标和延续旧目标都不能绕过畜牧数量、可见性与保护规则。
-        return isLivestock(maid, target) && getEntities(maid).contains(target) && hasSurplus(maid);
+        return eligible(maid, target) && getEntities(maid).contains(target) && hasSurplus(maid)
+                && !WorkInventory.peek(maid, maid.getAvailableInv(false), ((Animal) target)::isFood).isEmpty();
     }
 
     @Override
@@ -139,10 +163,13 @@ public class TaskFeedAnimal implements IAttackTask {
 
     @Override
     public boolean isWeapon(EntityMaid maid, ItemStack stack) {
-        ItemAttributeModifiers attributeModifiers = stack/*.getAttributeModifiers()*/.get(DataComponents.ATTRIBUTE_MODIFIERS);
-        return attributeModifiers != null && attributeModifiers.modifiers()
-                .stream()
-                .anyMatch(modifier -> modifier.attribute().is(Attributes.ATTACK_DAMAGE));
+        ItemAttributeModifiers attributes = stack.get(DataComponents.ATTRIBUTE_MODIFIERS);
+        if (attributes == null) return false;
+        var modifiers = attributes.modifiers();
+        for (int i = 0; i < modifiers.size(); i++) {
+            if (modifiers.get(i).attribute().is(Attributes.ATTACK_DAMAGE)) return true;
+        }
+        return false;
     }
 
     private NearestVisibleLivingEntities getEntities(EntityMaid maid) {
@@ -150,10 +177,7 @@ public class TaskFeedAnimal implements IAttackTask {
     }
 
     private boolean hasAssaultWeapon(EntityMaid maid) {
-        ItemAttributeModifiers attributeModifiers = maid.getMainHandItem()/*.getAttributeModifiers()*/.get(DataComponents.ATTRIBUTE_MODIFIERS);
-        return attributeModifiers != null && attributeModifiers.modifiers()
-                .stream()
-                .anyMatch(modifier -> modifier.attribute().is(Attributes.ATTACK_DAMAGE));
+        return isWeapon(maid, maid.getMainHandItem());
     }
 
     private boolean farAway(LivingEntity target, EntityMaid maid) {

@@ -4,12 +4,11 @@ import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.google.common.collect.ImmutableMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.ai.Brain;
-import net.minecraft.world.entity.ai.behavior.Behavior;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.MemoryStatus;
 import net.minecraft.world.entity.schedule.Activity;
 
-public class MaidPanicTask extends Behavior<EntityMaid> {
+public class MaidPanicTask extends MaidBehavior {
     public MaidPanicTask() {
         super(ImmutableMap.of(MemoryModuleType.NEAREST_HOSTILE, MemoryStatus.REGISTERED,
                 MemoryModuleType.HURT_BY, MemoryStatus.REGISTERED));
@@ -28,16 +27,18 @@ public class MaidPanicTask extends Behavior<EntityMaid> {
     }
 
     @Override
+    protected boolean checkExtraStartConditions(ServerLevel level, EntityMaid maid) {
+        return (isHurt(maid) || hasHostile(maid)) && canPanic(maid);
+    }
+
+    @Override
     protected void start(ServerLevel worldIn, EntityMaid maid, long gameTimeIn) {
-        boolean hurtOrHostile = isHurt(maid) || hasHostile(maid);
-        if (canPanic(maid) && hurtOrHostile) {
-            Brain<?> brain = maid.getBrain();
-            if (!brain.isActive(Activity.PANIC)) {
-                brain.eraseMemory(MemoryModuleType.PATH);
-                brain.eraseMemory(MemoryModuleType.WALK_TARGET);
-                brain.eraseMemory(MemoryModuleType.LOOK_TARGET);
-            }
-            brain.setActiveActivityIfPossible(Activity.PANIC);
+        Brain<?> brain = maid.getBrain();
+        if (!brain.isActive(Activity.PANIC)) {
+            brain.eraseMemory(MemoryModuleType.PATH);
+            brain.eraseMemory(MemoryModuleType.WALK_TARGET);
+            brain.eraseMemory(MemoryModuleType.LOOK_TARGET);
         }
+        brain.setActiveActivityIfPossible(Activity.PANIC);
     }
 }

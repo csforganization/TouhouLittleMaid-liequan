@@ -15,7 +15,7 @@ import org.jetbrains.annotations.Nullable;
 @MaidManagerDef(alias = "navigationManager", exposeView = false)
 public class MaidNavigationManager {
     private final MaidPathNavigation basicNavigation;
-    private final AmphibiousPathNavigation waterNavigation;
+    private @Nullable AmphibiousPathNavigation waterNavigation;
     private final EntityMaid maid;
     private final Level level;
     private Mode mode = Mode.GROUND;
@@ -23,38 +23,41 @@ public class MaidNavigationManager {
     public MaidNavigationManager(EntityMaid maid) {
         this.maid = maid;
         this.level = maid.level;
-        this.basicNavigation = new MaidPathNavigation(maid, maid.level);
-        this.waterNavigation = new MaidUnderWaterPathNavigation(maid, maid.level);
-        maid.setNavigation(basicNavigation);
+        // Mob 构造时已调用 EntityMaid.createNavigation。其他模组替换过导航时沿用原有回退。
+        if (maid.getRawNavigation() instanceof MaidPathNavigation ground) {
+            this.basicNavigation = ground;
+        } else {
+            this.basicNavigation = new MaidPathNavigation(maid, level);
+            maid.setNavigation(basicNavigation);
+        }
     }
 
     public void tick() {
         if (!level.isClientSide() && maid.isEffectiveAi()) {
-            if (mode != Mode.WATER && maid.isInWater() && shouldStartOrStopSwim(5)) {
-                // 对于一般寻路，当满足：女仆接触到水，前方有长水面时，切换到水中寻路
-                if (switchToNavigation(Mode.WATER, waterNavigation)) {
+            if (mode != Mode.WATER) {
+                // 只在前方有长水面、水下被封顶或需要潜水接近目标时启用水下导航。
+                boolean wet = maid.isInWater();
+                boolean swim = wet && shouldStartOrStopSwim(5)
+                        || maid.isUnderWater() && mayBeStuckUnderWater(maid.blockPosition())
+                        || wet && targetingUnderWater();
+                if (swim && switchToNavigation(Mode.WATER, getWaterNavigation())) {
                     maid.getSwimManager().setWantToSwim(true);
                     maid.getSwimManager().setReadyToLand(false);
                 }
-            } else if (mode != Mode.WATER && maid.isUnderWater() && mayBeStuckUnderWater(maid.blockPosition())) {
-                // 如果女仆发现其所在位置不能上浮，那么也应该进入游泳状态（顶着头呆呆的）
-                if (switchToNavigation(Mode.WATER, waterNavigation)) {
-                    maid.getSwimManager().setWantToSwim(true);
-                    maid.getSwimManager().setReadyToLand(false);
+            } else {
+                // 换气时路线可能在上岸前已被清空。落地后恢复地面导航，不打断当前路径或坐骑。
+                PathNavigation water = getWaterNavigation();
+                if (water.isDone() && !maid.isInWater() && maid.onGround()
+                        && !maid.isPassenger() && maid.getRawNavigation() == water) {
+                    resetNavigation();
+                    return;
                 }
-            } else if (mode != Mode.WATER && maid.isInWater() && targetingUnderWater()) {
-                // 如果目标在水下，那么女仆显然也应该进行水下寻路
-                if (switchToNavigation(Mode.WATER, waterNavigation)) {
-                    maid.getSwimManager().setWantToSwim(true);
-                    maid.getSwimManager().setReadyToLand(false);
-                }
-            } else if (mode == Mode.WATER) {
                 // 女仆当前正在使用水下寻路（不保证游泳的状态）
                 // 如果满足使用水下寻路的附加条件，则不进行下面的判断（目标水下或者无法上浮），防止状态之间的闪烁
                 boolean shouldUseWater = (maid.isInWater() && targetingUnderWater())
                         || (maid.isUnderWater() && (maid.getSwimManager().isGoingToBreath() || mayBeStuckUnderWater(maid.blockPosition())));
                 // 要判断出水，需要当前存在路径
-                BlockPos endPos = getEndPos(waterNavigation);
+                BlockPos endPos = getEndPos(water);
                 if (!shouldUseWater && endPos != null) {
                     if (!shouldStartOrStopSwim(2)) {
                         // 即将走到水中寻路的尽头，你的女仆是否还需要游泳呢？
@@ -120,29 +123,25 @@ public class MaidNavigationManager {
         );
     }
 
-
-    @SuppressWarnings("all")
     private boolean switchToNavigation(Mode mode, PathNavigation navigation) {
         PathNavigation currentNavigation = maid.getNavigation();
-        if (!currentNavigation.isDone()) {
-            Path path = navigation.createPath(currentNavigation.getPath().getEndNode().asBlockPos(), 0);
-            if (path != null && path.canReach()) {
-                if (navigation.moveTo(path, ((INavigationMixin) currentNavigation).touhouLittleMaid$GetSpeedModifier())) {
-                    // 删除第一个寻路节点，有助于路径切换更加平滑（第一个巡路点的 center 可能会出现在身后）
-                    path.advance();
-                    maid.setNavigation(navigation);
-                    this.mode = mode;
-                    currentNavigation.stop();
-                    return true;
-                }
-            }
-        } else {
-            maid.setNavigation(navigation);
+        if (currentNavigation.isDone()) {
             navigation.stop();
-            currentNavigation.stop();
-            return true;
+        } else {
+            BlockPos end = getEndPos(currentNavigation);
+            if (end == null) return false;
+            Path path = navigation.createPath(end, 0);
+            if (path == null || !path.canReach()) return false;
+            double speed = ((INavigationMixin) currentNavigation).touhouLittleMaid$GetSpeedModifier();
+            if (!navigation.moveTo(path, speed)) return false;
+            // 切换后第一个路径点可能在身后，跳过它以免折返。
+            path.advance();
         }
-        return false;
+        // 换气会先停掉旧路径。即使没有路线要迁移，模式也必须和导航同步。
+        maid.setNavigation(navigation);
+        this.mode = mode;
+        currentNavigation.stop();
+        return true;
     }
 
     private boolean shouldStartOrStopSwim(int minimumDistance) {
@@ -171,12 +170,15 @@ public class MaidNavigationManager {
     }
 
     public PathNavigation getWaterNavigation() {
+        if (waterNavigation == null) {
+            waterNavigation = new MaidUnderWaterPathNavigation(maid, level);
+        }
         return waterNavigation;
     }
 
     public PathNavigation getAirSearchNavigation() {
         // 地面寻路从水柱顶部开始搜索，在封顶水道内可能根本到不了女仆所在的高度。
-        return maid.isUnderWater() ? waterNavigation : maid.getNavigation();
+        return maid.isUnderWater() ? getWaterNavigation() : maid.getNavigation();
     }
 
     public boolean prepareAirPath(BlockPos target) {
@@ -188,7 +190,7 @@ public class MaidNavigationManager {
         if (navigation != maid.getNavigation()) {
             // 找到可达的呼吸点后才中断原路径，不把旧目的地带到水下。
             maid.getNavigation().stop();
-            switchToNavigation(Mode.WATER, waterNavigation);
+            switchToNavigation(Mode.WATER, navigation);
             maid.getSwimManager().setReadyToLand(false);
         }
         return true;
@@ -224,7 +226,7 @@ public class MaidNavigationManager {
     public void resetNavigation() {
         maid.setNavigation(basicNavigation);
         basicNavigation.stop();
-        waterNavigation.stop();
+        if (waterNavigation != null) waterNavigation.stop();
         maid.getSwimManager().setWantToSwim(false);
         maid.getSwimManager().setReadyToLand(false);
         mode = Mode.GROUND;

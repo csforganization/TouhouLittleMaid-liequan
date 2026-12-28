@@ -1,11 +1,11 @@
 package com.github.tartaricacid.touhoulittlemaid.inventory.handler;
 
+import com.github.tartaricacid.touhoulittlemaid.config.ServerConfig;
 import cn.sh1rocu.touhoulittlemaid.util.transfer.ItemStacksResourceHandler;
 import cn.sh1rocu.touhoulittlemaid.util.transfer.ItemUtil;
 import com.github.tartaricacid.touhoulittlemaid.api.bauble.IMaidBauble;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.item.bauble.BaubleManager;
-import com.google.common.collect.Sets;
 import it.unimi.dsi.fastutil.ints.Int2ObjectRBTreeMap;
 import it.unimi.dsi.fastutil.ints.Int2ObjectSortedMap;
 import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
@@ -17,11 +17,24 @@ import net.minecraft.world.level.storage.ValueInput;
 
 import javax.annotation.Nonnull;
 import javax.annotation.Nullable;
-import java.util.Set;
+import java.util.BitSet;
+import java.util.IdentityHashMap;
+import java.util.Map;
 import java.util.function.BiPredicate;
-import java.util.stream.IntStream;
 
 public class BaubleItemHandler extends ItemStacksResourceHandler {
+    // 只在饰品类首次装入时判断。第三方继承的实现也必须执行，无法判断时保守保留回调。
+    private static final ClassValue<Boolean> HAS_TICK = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            try {
+                return type.getMethod("onTick", EntityMaid.class, ItemStack.class).getDeclaringClass() != IMaidBauble.class;
+            } catch (ReflectiveOperationException | SecurityException | LinkageError ignored) {
+                return true;
+            }
+        }
+    };
+
     /**
      * 存储 IMaidBauble 对象的数组，该数组和饰品栏不同等大小
      */
@@ -29,7 +42,14 @@ public class BaubleItemHandler extends ItemStacksResourceHandler {
     /**
      * 存储所有物品的缓存集合，用于提高查询效率
      */
-    private final Set<Item> baubleItemsCache = Sets.newHashSet();
+    private final Map<Item, ItemStack> baubleItemsCache = new IdentityHashMap<>(4);
+    private final BitSet ticking = new BitSet(0);
+    private int revision;
+
+    /** 饰品槽提交变动的版本号。原位修改仍由使用方在下次正常轮询时复核。 */
+    public int revision() {
+        return revision;
+    }
 
     /**
      * 构建默认大小（1 格）的饰品栏
@@ -54,7 +74,7 @@ public class BaubleItemHandler extends ItemStacksResourceHandler {
      */
     public BaubleItemHandler(NonNullList<ItemStack> stacks) {
         super(stacks);
-        IntStream.range(0, size()).forEach(index -> this.onContentsChanged(index, stacks.get(index)));
+        rebuildBaubles();
     }
 
     /**
@@ -67,8 +87,10 @@ public class BaubleItemHandler extends ItemStacksResourceHandler {
         validateSlotIndex(slot);
         if (bauble == null) {
             baubles.remove(slot);
+            ticking.clear(slot);
         } else {
             baubles.put(slot, bauble);
+            ticking.set(slot, HAS_TICK.get(bauble.getClass()));
         }
     }
 
@@ -80,11 +102,11 @@ public class BaubleItemHandler extends ItemStacksResourceHandler {
      */
     @Nullable
     public IMaidBauble getBaubleInSlot(int slot) {
-        ItemStack stack = ItemUtil.getStack(this, slot);
+        ItemStack stack = stacks.get(slot);
         if (stack.isEmpty()) {
             return null;
         } else {
-            return baubles.get(slot);
+            return ServerConfig.baubleDisabled(stack.getItem()) ? null : baubles.get(slot);
         }
     }
 
@@ -108,7 +130,7 @@ public class BaubleItemHandler extends ItemStacksResourceHandler {
      * @param slot 指定的格子
      */
     protected void updateBaubles(int slot) {
-        ItemStack stack = ItemUtil.getStack(this, slot);
+        ItemStack stack = stacks.get(slot);
         if (stack.isEmpty()) {
             setBaubleInSlot(slot, null);
         } else {
@@ -117,11 +139,12 @@ public class BaubleItemHandler extends ItemStacksResourceHandler {
     }
 
     protected void updateBaublesCache() {
+        revision++;
         baubleItemsCache.clear();
         for (int baubleSlot : baubles.keySet()) {
-            ItemStack stack = ItemUtil.getStack(this, baubleSlot);
+            ItemStack stack = stacks.get(baubleSlot);
             if (!stack.isEmpty()) {
-                baubleItemsCache.add(stack.getItem());
+                baubleItemsCache.put(stack.getItem(), stack);
             }
         }
     }
@@ -135,7 +158,7 @@ public class BaubleItemHandler extends ItemStacksResourceHandler {
      */
     @Override
     public boolean isValid(int slot, @Nonnull ItemVariant resource) {
-        return BaubleManager.getBauble(resource.toStack()) != null;
+        return !ServerConfig.baubleDisabled(resource.getItem()) && BaubleManager.getBauble(resource.toStack()) != null;
     }
 
     /**
@@ -156,11 +179,38 @@ public class BaubleItemHandler extends ItemStacksResourceHandler {
     @Override
     public void deserialize(ValueInput input) {
         super.deserialize(input);
-        IntStream.range(0, size()).forEach(this::updateBaubles);
-        this.updateBaublesCache();
+        rebuildBaubles();
+    }
+
+    @Override
+    protected void setStacks(NonNullList<ItemStack> stacks) {
+        super.setStacks(stacks);
+        rebuildBaubles();
+    }
+
+    private void rebuildBaubles() {
+        baubles.clear();
+        ticking.clear();
+        for (int i = 0; i < size(); i++) updateBaubles(i);
+        updateBaublesCache();
+    }
+
+    /** 被动饰品没有每刻回调，受伤、死亡、进餐等事件仍按原槽序处理全部饰品。 */
+    public void tick(EntityMaid maid) {
+        for (int slot = ticking.nextSetBit(0); slot >= 0; slot = ticking.nextSetBit(slot + 1)) {
+            var stack = stacks.get(slot);
+            if (!stack.isEmpty() && !ServerConfig.baubleDisabled(stack.getItem())) {
+                baubles.get(slot).onTick(maid, stack);
+            }
+            if (stack.isEmpty() && stacks.get(slot) == stack) {
+                setBaubleInSlot(slot, null);
+                updateBaublesCache();
+            }
+        }
     }
 
     public boolean fireEvent(BiPredicate<IMaidBauble, ItemStack> function) {
+        if (baubles.isEmpty()) return false;
         var iterator = baubles.int2ObjectEntrySet().iterator();
         while (iterator.hasNext()) {
             var entry = iterator.next();
@@ -170,10 +220,11 @@ public class BaubleItemHandler extends ItemStacksResourceHandler {
             // 特殊，因为存在直接修改库存物品的情况，需要直接获取
             ItemStack stack = stacks.get(slot);
 
-            boolean canceled = !stack.isEmpty() && function.test(bauble, stack);
+            boolean canceled = !stack.isEmpty() && !ServerConfig.baubleDisabled(stack.getItem()) && function.test(bauble, stack);
             // 原位破损或消耗不会触发 onContentsChanged。短路前清理，但别移除回调换上的新饰品。
             if (stack.isEmpty() && stacks.get(slot) == stack) {
                 iterator.remove();
+                ticking.clear(slot);
                 updateBaublesCache();
             }
             if (canceled) {
@@ -185,7 +236,7 @@ public class BaubleItemHandler extends ItemStacksResourceHandler {
 
     public int getBaubleSlot(IMaidBauble bauble) {
         for (var entry : baubles.int2ObjectEntrySet()) {
-            if (entry.getValue() == bauble) {
+            if (entry.getValue() == bauble && getBaubleInSlot(entry.getIntKey()) != null) {
                 return entry.getIntKey();
             }
         }
@@ -193,12 +244,21 @@ public class BaubleItemHandler extends ItemStacksResourceHandler {
     }
 
     public boolean containsItem(Item item) {
-        return baubleItemsCache.contains(item);
+        var stack = baubleItemsCache.get(item);
+        if (stack == null) return false;
+        if (stack.isEmpty()) {
+            // 被动饰品也可能由外部事件原位消耗，同种饰品可能还有另一件。
+            updateBaublesCache();
+            if (!baubleItemsCache.containsKey(item)) return false;
+        }
+        return !ServerConfig.baubleDisabled(item);
     }
 
     public void clearAll() {
+        revision++;
         this.stacks.clear();
         this.baubles.clear();
+        this.ticking.clear();
         this.baubleItemsCache.clear();
     }
 
@@ -210,7 +270,7 @@ public class BaubleItemHandler extends ItemStacksResourceHandler {
         for (var entry : baubles.int2ObjectEntrySet()) {
             int index = entry.getIntKey();
             ItemStack stack = ItemUtil.getStack(this, index);
-            if (entry.getValue().syncClient(maid, stack)) {
+            if (!stack.isEmpty() && !ServerConfig.baubleDisabled(stack.getItem()) && entry.getValue().syncClient(maid, stack)) {
                 sync.put(index, stack);
             }
         }

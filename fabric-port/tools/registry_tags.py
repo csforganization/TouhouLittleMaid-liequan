@@ -75,7 +75,7 @@ def expected_tags(block_ids):
         TEMPTATION: tags[TAMING],
         'item/#c:storage_blocks/quartz': [('minecraft:quartz_block', True)],
         'item/#minecraft:enchantable/durability': local(gohei + protections + ['nimble_fabric', 'ultramarine_orb_elixir']),
-        'enchantment/#minecraft:non_treasure': local(['speedy', 'impeding', 'enders_ender']),
+        'enchantment/#minecraft:non_treasure': local(['speedy', 'impeding', 'enders_ender', 'trajectory_correction']),
         'timeline/#minecraft:universal': local(['maid_schedule']),
         'block/#carryon:block_blacklist': local(block_ids),
         'entity_type/#carryon:entity_blacklist': local(['tombstone', 'sit', 'broom']),

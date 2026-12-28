@@ -22,7 +22,7 @@ public class ItemMagnetBauble implements IMaidBauble {
 
     @Override
     public void onTick(EntityMaid maid, ItemStack baubleItem) {
-        if (maid.tickCount % DELAY == 0) {
+        if (!maid.level().isClientSide() && (maid.tickCount + maid.getId()) % DELAY == 0) {
             handlePickup(maid);
         }
     }

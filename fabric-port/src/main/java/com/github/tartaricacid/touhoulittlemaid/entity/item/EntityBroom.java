@@ -4,11 +4,14 @@ import com.github.tartaricacid.touhoulittlemaid.api.entity.IBroomControl;
 import com.github.tartaricacid.touhoulittlemaid.entity.item.control.BroomControlManager;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.init.InitItems;
+import com.github.tartaricacid.touhoulittlemaid.migration.HeldFields;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacyRecord;
 import com.github.tartaricacid.touhoulittlemaid.network.message.OpenPlayerInventoryPackage;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.Identifier;
@@ -56,6 +59,7 @@ public class EntityBroom extends AbstractEntityFromItem implements OwnableEntity
 
     // NBT key
     private static final String OWNER_TAG = "Owner";
+    private @Nullable CompoundTag held;
 
     // 扫帚控制器，供拓展修改扫帚的操纵方式
     private final List<IBroomControl> broomControls;
@@ -84,12 +88,18 @@ public class EntityBroom extends AbstractEntityFromItem implements OwnableEntity
     public void readAdditionalSaveData(ValueInput input) {
         super.readAdditionalSaveData(input);
         this.setOwnerReference(EntityReference.read(input, OWNER_TAG));
+        var raw = LegacyRecord.source(input);
+        held = HeldFields.read(raw, HeldFields.ENTITY);
+        if (raw != null && raw.contains(OWNER_TAG) && getOwnerReference() == null) {
+            held = HeldFields.keep(held, raw, OWNER_TAG);
+        }
     }
 
     @Override
     public void addAdditionalSaveData(ValueOutput output) {
         super.addAdditionalSaveData(output);
         EntityReference.store(this.getOwnerReference(), output, OWNER_TAG);
+        HeldFields.saveEntity(output, held);
     }
 
     @Override
@@ -311,7 +321,13 @@ public class EntityBroom extends AbstractEntityFromItem implements OwnableEntity
 
     @Override
     protected ItemStack getKilledStack() {
-        return this.getWithItem().getDefaultInstance();
+        var item = this.getWithItem().getDefaultInstance();
+        HeldFields.saveItem(item, held);
+        return item;
+    }
+
+    public void loadStoredFields(ItemStack item) {
+        held = HeldFields.fromItem(item);
     }
 
     @Override

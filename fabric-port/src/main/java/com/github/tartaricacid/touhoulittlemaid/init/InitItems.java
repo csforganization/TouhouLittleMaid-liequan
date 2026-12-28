@@ -55,6 +55,11 @@ public interface InitItems {
 
     // 无耐久的女仆饰品
     Item ITEM_MAGNET_BAUBLE = register("item_magnet_bauble", ItemNormalBauble::new);
+    Item IBUKI_GOURD = register("ibuki_gourd", ItemNormalBauble::new);
+    Item MINI_HAKKERO = register("mini_hakkero", ItemNormalBauble::new);
+    Item ALICE_DOLL = register("alice_doll", ItemNormalBauble::new);
+    Item INVENTORY_ASTROLABE = register("inventory_astrolabe", ItemNormalBauble::new);
+    Item SCARLET_CHEF_HAT = register("scarlet_chef_hat", ItemChefHat::new);
     Item MUTE_BAUBLE = register("mute_bauble", ItemNormalBauble::new);
 
     // 女仆存储道具
@@ -66,11 +71,13 @@ public interface InitItems {
     Item CAMERA = register("camera", ItemCamera::new);
     Item PHOTO = register("photo", ItemPhoto::new);
     Item FILM = register("film", ItemFilm::new);
+    Item SEALED_LEGACY_ITEM = register("sealed_legacy_item", ItemSealedLegacy::new);
 
     // 寻回道具
     Item RED_FOX_SCROLL = register("red_fox_scroll", ItemFoxScroll::new);
     Item WHITE_FOX_SCROLL = register("white_fox_scroll", ItemFoxScroll::new);
     Item SERVANT_BELL = register("servant_bell", ItemServantBell::new);
+    Item RECALL_BELL = register("recall_bell", ItemRecallBell::new);
     Item TRUMPET = register("trumpet", ItemTrumpet::new);
 
     // 女仆床

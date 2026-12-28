@@ -18,12 +18,19 @@ public class MaidTickEvent extends CancellableEvent {
         return maid;
     }
 
-    public static final Event<Callback> CALLBACK = EventFactory.createWithPhases(Callback.class, callbacks -> event -> {
-                for (Callback callback : callbacks) {
-                    callback.post(event);
-                }
-            }
-            , HIGHEST, HIGH, Event.DEFAULT_PHASE, LOW, LOWEST);
+    private static final Callback EMPTY = event -> {};
+    public static final Event<Callback> CALLBACK = EventFactory.createWithPhases(Callback.class,
+            callbacks -> callbacks.length == 0 ? EMPTY : event -> {
+                for (Callback callback : callbacks) callback.post(event);
+            }, HIGHEST, HIGH, Event.DEFAULT_PHASE, LOW, LOWEST);
+
+    public static boolean isTickCanceled(EntityMaid maid) {
+        Callback listeners = CALLBACK.invoker();
+        if (listeners == EMPTY) return false;
+        MaidTickEvent event = new MaidTickEvent(maid);
+        listeners.post(event);
+        return event.isCanceled();
+    }
 
     public interface Callback {
         void post(MaidTickEvent event);

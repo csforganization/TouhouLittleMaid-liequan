@@ -41,13 +41,26 @@ def snapshots(work, stage):
     return result
 
 
+def approach(game):
+    # A newly summoned arrow may start ticking one world step late. Wait for the first actual move.
+    for _ in range(4):
+        step(game, 1)
+        check(game, 63)
+        z = entity_data_for(game, ARROW[:-1] + ',limit=1]', 'Pos[2]')
+        if z == '7.5d':
+            return
+        require(z == '6.5d', 'Unexpected arrow position ' + z)
+    raise AssertionError('Arrow did not start moving')
+
+
 def seed(game):
     setup(game)
     game.command('tick freeze', 'The game is frozen')
     set_inventory(game)
     wear(game, 63)
     shoot(game, 'arrow')
-    step(game, 2)
+    approach(game)
+    step(game, 1)
     check(game, None)
     require(entity_data(game, 'Health') == '20.0f' and count(game, ARROW) == 1 and
             entity_data(game, 'Pos') != '[8.5d, 80.0d, 8.5d]', 'Final dodge did not move')

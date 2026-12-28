@@ -28,6 +28,8 @@ public class TagBlock extends FabricTagsProvider.BlockTagsProvider {
      * 女仆避让方块标签，女仆在寻路、传送时会尽可能避让这些方块
      */
     public static final TagKey<Block> MAID_AVOID_BLOCK = createTagKey("maid_avoid_block");
+    public static final TagKey<Block> MAID_FARM_EXCLUDED = createTagKey("maid_farm_excluded");
+    public static final TagKey<Block> MAID_HAND_PICK_CROPS = createTagKey("maid_hand_pick_crops");
 
     /**
      * 在修建祭坛时，可以当做祭坛鸟居部分的方块
@@ -104,7 +106,9 @@ public class TagBlock extends FabricTagsProvider.BlockTagsProvider {
         builder(MAID_JUMP_FORBIDDEN_BLOCK)
                 .forceAddTag(BlockTags.DOORS)
                 .forceAddTag(BlockTags.FENCES)
-                .forceAddTag(BlockTags.CLIMBABLE);
+                .forceAddTag(BlockTags.CLIMBABLE)
+                // 盆沿仅高 1/4 格，走出时自动跳跃会意外再榨一份果汁。主动踩果不受此标签影响。
+                .addOptional(createResourceKey(Identifier.parse("kaleidoscope_tavern:pressing_tub")));
 
         builder(ALTAR_TORII).add(BlockItemIds.WOOL.red(), BlockItemIds.CONCRETE.red());
         builder(ALTAR_TORII).addOptional(createResourceKey(Identifier.parse("biomesoplenty:redwood_planks")));

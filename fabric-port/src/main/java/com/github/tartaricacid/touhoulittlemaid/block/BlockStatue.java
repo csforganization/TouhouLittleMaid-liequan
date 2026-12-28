@@ -27,7 +27,6 @@ import net.minecraft.world.level.block.state.properties.BooleanProperty;
 import net.minecraft.world.level.pathfinder.PathComputationType;
 
 import javax.annotation.Nullable;
-import java.util.List;
 import java.util.Optional;
 
 public class BlockStatue extends HorizontalDirectionalBlock implements EntityBlock, IBlockExploded {
@@ -103,15 +102,19 @@ public class BlockStatue extends HorizontalDirectionalBlock implements EntityBlo
     }
 
     private void restoreClayBlock(Level worldIn, BlockPos pos, BlockEntityStatue statue) {
-        List<BlockPos> posList = statue.getAllBlocks();
-        for (BlockPos storagePos : posList) {
-            if (storagePos.equals(pos)) {
-                continue;
+        var blocks = statue.getAllBlocks();
+        var core = statue.getCoreBlockPos();
+        var size = statue.getSize();
+        var facing = statue.getBlockState().getValue(FACING);
+        if (blocks.size() > size.volume() || !blocks.contains(pos) || !blocks.contains(core)
+                || !size.contains(core, pos, facing) || statue.isCoreBlock() != pos.equals(core)) return;
+        for (var target : blocks) {
+            if (target.equals(pos) || !size.contains(core, target, facing) || !worldIn.hasChunkAt(target)) continue;
+            if (worldIn.getBlockEntity(target) instanceof BlockEntityStatue member && size == member.getSize()
+                    && member.getCoreBlockPos().equals(core) && member.isCoreBlock() == target.equals(core)
+                    && member.getBlockState().getValue(FACING) == facing && member.getAllBlocks().contains(pos)) {
+                worldIn.setBlock(target, Blocks.CLAY.defaultBlockState(), Block.UPDATE_ALL);
             }
-            this.getStatue(worldIn, storagePos).ifPresent(_ -> {
-                BlockState clay = Blocks.CLAY.defaultBlockState();
-                worldIn.setBlock(storagePos, clay, Block.UPDATE_ALL);
-            });
         }
     }
 
@@ -133,9 +136,7 @@ public class BlockStatue extends HorizontalDirectionalBlock implements EntityBlo
             level.setBlockAndUpdate(pos, blockState);
 
             BlockEntity be = level.getBlockEntity(pos);
-            if (be instanceof BlockEntityGarageKit kit && statue.getExtraMaidData() != null) {
-                kit.setExtraData(statue.getExtraMaidData());
-            }
+            if (be instanceof BlockEntityGarageKit kit) kit.firedFrom(statue);
 
             level.levelEvent(LevelEvent.SOUND_EXTINGUISH_FIRE, pos, 0);
         });

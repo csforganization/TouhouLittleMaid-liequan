@@ -4,9 +4,9 @@ import com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil;
 import com.github.tartaricacid.touhoulittlemaid.api.task.FunctionCallSwitchResult;
 import com.github.tartaricacid.touhoulittlemaid.api.task.IMaidTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidMilkTask;
+import com.github.tartaricacid.touhoulittlemaid.entity.backpack.data.WorkInventory;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.init.InitSounds;
-import com.github.tartaricacid.touhoulittlemaid.util.ItemsUtil;
 import com.github.tartaricacid.touhoulittlemaid.util.SoundUtil;
 import com.google.common.collect.Lists;
 import com.mojang.datafixers.util.Pair;
@@ -51,7 +51,7 @@ public class TaskMilk implements IMaidTask {
     }
 
     private boolean hasBucket(EntityMaid maid) {
-        return ItemsUtil.isStackIn(maid.getAvailableInv(true), stack -> stack.getItem() == Items.BUCKET);
+        return WorkInventory.hasSupply(maid, maid.getAvailableInv(true), stack -> stack.getItem() == Items.BUCKET);
     }
 
     @Override

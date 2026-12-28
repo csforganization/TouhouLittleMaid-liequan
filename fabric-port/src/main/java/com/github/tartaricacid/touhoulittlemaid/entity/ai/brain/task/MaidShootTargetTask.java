@@ -1,7 +1,9 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task;
 
 import com.github.tartaricacid.touhoulittlemaid.api.task.IRangedAttackTask;
+import com.github.tartaricacid.touhoulittlemaid.config.subconfig.MaidGoheiConfig;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import com.github.tartaricacid.touhoulittlemaid.entity.task.TaskDanmakuAttack;
 import com.github.tartaricacid.touhoulittlemaid.init.InitAttribute;
 import com.google.common.collect.ImmutableMap;
 import net.minecraft.server.level.ServerLevel;
@@ -14,6 +16,7 @@ import net.minecraft.world.item.BowItem;
 import net.minecraft.world.item.ProjectileWeaponItem;
 import net.minecraft.world.item.enchantment.Enchantments;
 
+import java.math.BigDecimal;
 import java.util.Optional;
 
 import static com.github.tartaricacid.touhoulittlemaid.datagen.EnchantmentKeys.getEnchantmentLevel;
@@ -21,6 +24,46 @@ import static com.github.tartaricacid.touhoulittlemaid.datagen.EnchantmentKeys.g
 public class MaidShootTargetTask extends Behavior<EntityMaid> {
     private int attackTime = -1;
     private int seeTime;
+    private int goheiCharge;
+    private FractionalDraw fractional;
+
+    /** 仅非整数蓄力需要此状态，跟随当前射击行为，不建立全服实体表。 */
+    private static final class FractionalDraw {
+        final int base, level, whole;
+        final double reduction;
+        final BigDecimal fraction;
+        BigDecimal credit = BigDecimal.ZERO;
+
+        FractionalDraw(int base, double reduction, int level) {
+            this.base = base;
+            this.reduction = reduction;
+            this.level = level;
+            var interval = MaidGoheiConfig.interval(base, reduction, level);
+            whole = interval.intValue() - MaidGoheiConfig.DEFAULT_COOLDOWN;
+            fraction = interval.remainder(BigDecimal.ONE);
+        }
+
+        int next() {
+            credit = credit.subtract(fraction);
+            if (credit.signum() >= 0) return whole;
+            credit = credit.add(BigDecimal.ONE);
+            return whole + 1;
+        }
+    }
+
+    private int drawTicks(int level) {
+        int base = MaidGoheiConfig.INTERVAL.get();
+        double reduction = level == 0 ? 0 : MaidGoheiConfig.QUICK_CHARGE.get();
+        double saved = level * reduction;
+        if (saved == (int) saved || saved >= base - MaidGoheiConfig.DEFAULT_COOLDOWN - 1) {
+            fractional = null;
+            return Math.max(1, base - MaidGoheiConfig.DEFAULT_COOLDOWN - (int) saved);
+        }
+        if (fractional == null || fractional.base != base || fractional.reduction != reduction || fractional.level != level) {
+            fractional = new FractionalDraw(base, reduction, level);
+        }
+        return fractional.next();
+    }
 
     public MaidShootTargetTask() {
         super(ImmutableMap.of(MemoryModuleType.LOOK_TARGET, MemoryStatus.REGISTERED,
@@ -77,14 +120,18 @@ public class MaidShootTargetTask extends Behavior<EntityMaid> {
                 } else if (canSee) {
                     // 否则开始进行远程攻击
                     int ticksUsingItem = owner.getTicksUsingItem();
-                    // 拿到快速射击附魔的等级
-                    int level = getEnchantmentLevel(owner.level.registryAccess(), Enchantments.QUICK_CHARGE, owner.getMainHandItem());
-
-                    // 物品最大使用计数大于 20 才可以
-                    // 这里大致解释下计数的意思，也就是蓄力，蓄力越长自然射的越远
-                    // 只有蓄力超过 1 秒才会进行发射
-                    // 当有快速射击附魔时，加快拉弓速度
-                    if (level > 4 || ticksUsingItem >= (20 - level * 5)) {
+                    // 御币每次起手只查一次附魔和配置。本轮已经拉起的武器沿用本轮时长。
+                    int required = goheiCharge;
+                    if (required == 0) {
+                        var weapon = owner.getMainHandItem();
+                        int level = getEnchantmentLevel(owner.level.registryAccess(), Enchantments.QUICK_CHARGE, weapon);
+                        if (owner.getTask() instanceof TaskDanmakuAttack) {
+                            required = goheiCharge = drawTicks(level);
+                        } else {
+                            required = 20 - level * 5;
+                        }
+                    }
+                    if (ticksUsingItem >= required) {
                         owner.stopUsingItem();
                         int powerTime = Math.max(ticksUsingItem, 20);
                         owner.performRangedAttack(target, BowItem.getPowerForTime(powerTime));
@@ -99,6 +146,7 @@ public class MaidShootTargetTask extends Behavior<EntityMaid> {
                 }
             } else if (--this.attackTime <= 0 && this.seeTime >= -60) {
                 // 非激活状态，但是时长合适，开始激活手部
+                goheiCharge = 0;
                 owner.getCombatManager().startWeaponUse(this);
             }
         });
@@ -108,6 +156,8 @@ public class MaidShootTargetTask extends Behavior<EntityMaid> {
     protected void stop(ServerLevel worldIn, EntityMaid entityIn, long gameTimeIn) {
         this.seeTime = 0;
         this.attackTime = -1;
+        goheiCharge = 0;
+        fractional = null;
         entityIn.getCombatManager().stopWeaponUse(this);
     }
 }

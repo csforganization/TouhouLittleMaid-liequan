@@ -51,7 +51,7 @@ public class ChairModelGui extends AbstractModelGui<EntityChair, ChairModelInfo>
                 centerY - 100,
                 centerX + 68,
                 centerY + 80,
-                (int) (45 * renderItemScale),
+                (int) (Math.min(45, centerX + 3) * renderItemScale),
                 0F,
                 centerX + 25,
                 centerY + 5,

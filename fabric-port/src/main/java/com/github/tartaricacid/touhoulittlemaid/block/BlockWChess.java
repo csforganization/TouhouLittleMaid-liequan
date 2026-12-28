@@ -1,5 +1,6 @@
 package com.github.tartaricacid.touhoulittlemaid.block;
 
+import com.github.tartaricacid.touhoulittlemaid.blockentity.BlockEntityBoard;
 import cn.sh1rocu.touhoulittlemaid.api.extension.IBlockExploded;
 import com.github.tartaricacid.touhoulittlemaid.advancements.maid.TriggerType;
 import com.github.tartaricacid.touhoulittlemaid.api.block.IBoardGameBlock;
@@ -8,7 +9,6 @@ import com.github.tartaricacid.touhoulittlemaid.block.properties.GomokuPart;
 import com.github.tartaricacid.touhoulittlemaid.blockentity.BlockEntityJoy;
 import com.github.tartaricacid.touhoulittlemaid.blockentity.BlockEntityWChess;
 import com.github.tartaricacid.touhoulittlemaid.entity.favorability.Type;
-import com.github.tartaricacid.touhoulittlemaid.entity.item.EntitySit;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.init.InitItems;
 import com.github.tartaricacid.touhoulittlemaid.init.InitSounds;
@@ -112,6 +112,7 @@ public class BlockWChess extends BlockJoy implements IBoardGameBlock, IBlockExpl
         if (!chessData.makeMove(move)) return;
         chess.finishMove(Position.DST(move), pcSrc);
 
+        chess.match().moved(player, maid, maid, chess.isCheckmate(), chess.isGameOver());
         maid.swing(InteractionHand.MAIN_HAND);
         if (chess.isCheckmate()) {
             maid.getGameManager().markStatue(true);
@@ -130,6 +131,7 @@ public class BlockWChess extends BlockJoy implements IBoardGameBlock, IBlockExpl
         if (!(level.getBlockEntity(pos) instanceof BlockEntityJoy joy)) {
             return;
         }
+        if (joy instanceof BlockEntityBoard board && !board.match().canSeatMaid()) return;
         Entity oldSitEntity = serverLevel.getEntity(joy.getSitId());
         if (oldSitEntity != null && oldSitEntity.isAlive()) {
             return;
@@ -138,14 +140,7 @@ public class BlockWChess extends BlockJoy implements IBoardGameBlock, IBlockExpl
         Direction face = state.getValue(FACING).getOpposite();
         Vec3 position = new Vec3(0.5 + face.getStepX() * 2, 0.1, 0.5 + face.getStepZ() * 2);
         Vec3 corner = Vec3.atLowerCornerWithOffset(pos, position.x, position.y, position.z);
-        EntitySit newSitEntity = new EntitySit(level, corner, this.getTypeName(), pos);
-        newSitEntity.setYRot(face.getOpposite().toYRot() + this.sitYRot());
-        level.addFreshEntity(newSitEntity);
-
-        joy.setSitId(newSitEntity.getUUID());
-        joy.setChanged();
-
-        maid.startRiding(newSitEntity);
+        seatMaid(maid, joy, level, pos, corner, face.getOpposite().toYRot());
     }
 
     @Override
@@ -215,7 +210,8 @@ public class BlockWChess extends BlockJoy implements IBoardGameBlock, IBlockExpl
         EntityMaid maid = chess.seatedMaid();
         if (!chess.canUse(serverPlayer, maid) || chess.isThinking()) return InteractionResult.FAIL;
         if (!itemStack.isEmpty()) {
-            return chess.place(serverPlayer, maid, itemStack);
+            var decision = chess.match().interact(serverPlayer, maid, false, false);
+            return decision != null ? decision : chess.place(serverPlayer, maid, itemStack);
         }
 
         // 点击坐标的转换
@@ -227,15 +223,9 @@ public class BlockWChess extends BlockJoy implements IBoardGameBlock, IBlockExpl
 
         // 重置棋盘
         boolean clickResetArea = WChessUtil.isClickResetArea(clickPos);
-        if (clickResetArea) {
-            return chess.restart(maid);
-        }
-
-        // 检查女仆
-        if (maid == null) {
-            player.sendSystemMessage(Component.translatable("message.touhou_little_maid.gomoku.no_maid"));
-            return InteractionResult.FAIL;
-        }
+        var decision = chess.match().interact(serverPlayer, maid, true, clickResetArea);
+        if (decision != null) return decision;
+        if (clickResetArea) return chess.restart(maid);
 
         // 没有点击到棋盘上，返回
         int nowClick = WChessUtil.getClickPosition(clickPos);
@@ -246,7 +236,7 @@ public class BlockWChess extends BlockJoy implements IBoardGameBlock, IBlockExpl
         if (chess.isGameOver()) {
             return InteractionResult.FAIL;
         }
-        if (!chess.isPlayerTurn()) return chess.requestMove(serverPlayer, maid);
+        if (maid != null && !chess.isPlayerTurn()) return chess.requestMove(serverPlayer, maid);
 
         // 处理点击棋子的逻辑
         Position chessData = chess.getChessData();
@@ -258,38 +248,32 @@ public class BlockWChess extends BlockJoy implements IBoardGameBlock, IBlockExpl
         byte prePiece = squares[preClick];
         byte nowPiece = squares[nowClick];
 
-        // 如果前一个选择为空，或者选中的是黑方，说明没有选中棋子
-        if (prePiece <= 0 || WChessUtil.isBlack(prePiece)) {
-            // 当前点击的是白方棋子
-            if (WChessUtil.isWhite(nowPiece)) {
-                chess.setSelectChessPoint(nowClick);
-                chess.refresh();
-                level.playSound(null, pos, InitSounds.GOMOKU, SoundSource.BLOCKS, 1.0f, 0.8F + level.getRandom().nextFloat() * 0.4F);
-            }
-            return InteractionResult.SUCCESS;
-        }
-
-        // 如果选的都是白方棋子，重选
-        if (WChessUtil.isWhite(prePiece) && WChessUtil.isWhite(nowPiece)) {
+        boolean first = chess.isPlayerTurn();
+        boolean ownSelected = first ? WChessUtil.isWhite(prePiece) : WChessUtil.isBlack(prePiece);
+        boolean ownClicked = first ? WChessUtil.isWhite(nowPiece) : WChessUtil.isBlack(nowPiece);
+        if (ownClicked) {
             chess.setSelectChessPoint(nowClick);
             chess.refresh();
             level.playSound(null, pos, InitSounds.GOMOKU, SoundSource.BLOCKS, 1.0f, 0.8F + level.getRandom().nextFloat() * 0.4F);
             return InteractionResult.SUCCESS;
         }
+        if (!ownSelected) return InteractionResult.FAIL;
 
         // 判断移动是否合法
         int move = Position.MOVE(preClick, nowClick);
-        if (!chessData.legalMove(move)) {
+        if (!WChessUtil.legalMove(chessData, move)) {
             return InteractionResult.FAIL;
         }
 
         // 没有将军，正常移动
         boolean notChecked = chessData.makeMove(move);
         if (notChecked) {
-            chess.addChessCounter();
+            if (first) chess.addChessCounter();
             chess.finishMove(nowClick, prePiece);
+            chess.match().moved(serverPlayer, maid, serverPlayer, chess.isCheckmate(), chess.isGameOver());
             chess.refresh();
             level.playSound(null, pos, InitSounds.GOMOKU, SoundSource.BLOCKS, 1.0f, 0.8F + level.getRandom().nextFloat() * 0.4F);
+            if (maid == null) return InteractionResult.SUCCESS_SERVER;
             if (!chess.isGameOver()) {
                 chess.requestMove(serverPlayer, maid);
             } else if (chess.isCheckmate() && maid.isOwnedBy(player)) {

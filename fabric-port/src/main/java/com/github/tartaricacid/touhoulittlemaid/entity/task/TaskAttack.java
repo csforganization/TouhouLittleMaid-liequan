@@ -107,10 +107,12 @@ public class TaskAttack implements IAttackTask {
 
     @Override
     public boolean isWeapon(EntityMaid maid, ItemStack stack) {
-        ItemAttributeModifiers attributeModifiers = stack./*getAttributeModifiers()*/get(DataComponents.ATTRIBUTE_MODIFIERS);
-        return attributeModifiers != null && attributeModifiers.modifiers()
-                .stream()
-                .anyMatch(modifier -> modifier.attribute().is(Attributes.ATTACK_DAMAGE));
+        ItemAttributeModifiers attributes = stack.get(DataComponents.ATTRIBUTE_MODIFIERS);
+        if (attributes == null) return false;
+        for (var modifier : attributes.modifiers()) {
+            if (modifier.attribute().is(Attributes.ATTACK_DAMAGE)) return true;
+        }
+        return false;
     }
 
     private boolean hasAssaultWeapon(EntityMaid maid) {

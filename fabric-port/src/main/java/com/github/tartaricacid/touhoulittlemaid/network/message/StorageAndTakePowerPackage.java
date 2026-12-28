@@ -40,7 +40,7 @@ public record StorageAndTakePowerPackage(BlockPos pos, float powerNum,
             if (message.isStorage) {
                 storageLogic(message.powerNum, power, beacon);
             } else {
-                takeLogic(message.powerNum, power, beacon);
+                takeLogic(message.powerNum, power, beacon, PowerAttachment.maximum(sender));
             }
             ServerPlayNetworking.send(sender, new SyncDataPackage(power.get(), maidNum.get()));
         });
@@ -57,12 +57,12 @@ public record StorageAndTakePowerPackage(BlockPos pos, float powerNum,
         }
     }
 
-    private static void takeLogic(float powerNum, PowerAttachment playerPower, BlockEntityMaidBeacon beacon) {
+    private static void takeLogic(float powerNum, PowerAttachment playerPower, BlockEntityMaidBeacon beacon, float limit) {
         float stored = beacon.getStoragePower();
-        float amount = Math.min(powerNum, PowerAttachment.MAX_POWER - playerPower.get());
+        float amount = Math.min(powerNum, limit - playerPower.get());
         if (stored >= powerNum && amount >= stored - Math.nextDown(stored)) {
             beacon.setStoragePower(stored - amount);
-            playerPower.add(amount);
+            playerPower.add(amount, limit);
         }
     }
 

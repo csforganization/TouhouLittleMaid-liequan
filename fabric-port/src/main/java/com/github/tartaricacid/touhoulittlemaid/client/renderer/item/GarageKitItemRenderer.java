@@ -1,16 +1,15 @@
 package com.github.tartaricacid.touhoulittlemaid.client.renderer.item;
 
-import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
 import com.github.tartaricacid.touhoulittlemaid.api.client.render.MaidRenderState;
-import com.github.tartaricacid.touhoulittlemaid.client.model.bedrock.SimpleBedrockModel;
+import com.github.tartaricacid.touhoulittlemaid.client.renderer.blockentity.StatueBaseRenderer;
 import com.github.tartaricacid.touhoulittlemaid.client.renderer.blockentity.state.GarageKitRenderState;
 import com.github.tartaricacid.touhoulittlemaid.client.renderer.entity.state.EntityMaidRenderState;
-import com.github.tartaricacid.touhoulittlemaid.client.resource.bedrock.InternalBedrockModelRegistry;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.init.InitEntities;
 import com.github.tartaricacid.touhoulittlemaid.item.ItemGarageKit;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacyRecord;
 import com.github.tartaricacid.touhoulittlemaid.util.EntityCacheUtil;
-import com.github.tartaricacid.touhoulittlemaid.util.migrate.EntityTypeUtil;
+import com.github.tartaricacid.touhoulittlemaid.client.renderer.LegacyPreview;
 import com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
@@ -18,14 +17,12 @@ import com.mojang.serialization.MapCodec;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
-import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.special.SpecialModelRenderer;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.resources.Identifier;
 import net.minecraft.util.LightCoordsUtil;
 import net.minecraft.util.ProblemReporter;
-import net.minecraft.util.Unit;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
@@ -34,54 +31,44 @@ import net.minecraft.world.item.component.CustomData;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.storage.TagValueInput;
 import org.joml.Vector3fc;
+import org.jspecify.annotations.Nullable;
 
-import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 import java.util.function.Consumer;
 
-import static com.github.tartaricacid.touhoulittlemaid.client.resource.bedrock.InternalBedrockModelRegistry.STATUE_BASE;
 import static com.github.tartaricacid.touhoulittlemaid.util.EntityCacheUtil.clearMaidDataResidue;
 
 /**
  * GarageKit 物品的特殊模型渲染器，替代旧版 BlockEntityWithoutLevelRenderer
  * <p>
  * 参考 GarageKitRenderer 的实体渲染模式实现。
- * 底座模型（STATUE_BASE）通过 submitCustomGeometry 渲染。
  * 实体预览通过 EntityRenderDispatcher.submit() 渲染。
  */
 public class GarageKitItemRenderer implements SpecialModelRenderer<GarageKitRenderState> {
     public static final Identifier GARAGE_KIT_ITEM_RENDERER = IdentifierUtil.modLoc("garage_kit_item");
-    private static final Identifier TEXTURE = IdentifierUtil.modLoc("textures/bedrock/block/statue_base.png");
-    private final SimpleBedrockModel<Unit> baseModel;
-
-    public GarageKitItemRenderer() {
-        this.baseModel = InternalBedrockModelRegistry.getModel(STATUE_BASE);
-    }
 
     @Override
     public GarageKitRenderState extractArgument(ItemStack stack) {
         GarageKitRenderState state = new GarageKitRenderState();
         CustomData data = ItemGarageKit.getMaidData(stack);
-        state.extraData = data.copyTag();
+        var original = LegacyRecord.source(data);
         state.entityRenderState = null;
 
         // 提取实体渲染状态
-        if (state.extraData.isEmpty()) {
+        if (original.isEmpty()) {
             return state;
         }
         Level world = Minecraft.getInstance().level;
         if (world == null) {
             return state;
         }
-        Optional<String> id = state.extraData.getString("id");
-        if (id.isEmpty()) {
-            return state;
-        }
-        EntityTypeUtil.byString(id.get()).ifPresent(type -> {
+        LegacyPreview.type(original, world).ifPresent(type -> {
             try {
+                state.extraData = data.copyTag();
                 extractEntityRenderState(state, state.extraData, world, type);
-            } catch (ExecutionException e) {
-                TouhouLittleMaid.LOGGER.error("Failed to extract garage kit item entity render state", e);
+            } catch (ExecutionException | RuntimeException | LinkageError | StackOverflowError failure) {
+                state.entityRenderState = null;
+                LegacyPreview.failed(original, type, null, failure);
             }
         });
         return state;
@@ -112,7 +99,7 @@ public class GarageKitItemRenderer implements SpecialModelRenderer<GarageKitRend
 
     @Override
     public void submit(
-            GarageKitRenderState state,
+            @Nullable GarageKitRenderState state,
             PoseStack poseStack,
             SubmitNodeCollector collector,
             int lightCoords,
@@ -120,21 +107,8 @@ public class GarageKitItemRenderer implements SpecialModelRenderer<GarageKitRend
             boolean hasFoil,
             int outlineColor
     ) {
-        // 渲染底座模型
-        poseStack.pushPose();
-        poseStack.scale(0.5f, 0.5f, 0.5f);
-        poseStack.translate(1, 1.5, 1);
-        poseStack.mulPose(Axis.ZN.rotationDegrees(180));
-        collector.submitCustomGeometry(poseStack, RenderTypes.entityCutout(TEXTURE), (pose, buffer) -> {
-            poseStack.pushPose();
-            poseStack.last().set(pose);
-            baseModel.renderToBuffer(poseStack, buffer, lightCoords, overlayCoords, -1);
-            poseStack.popPose();
-        });
-        poseStack.popPose();
-
-        // 渲染实体预览
-        if (state.entityRenderState != null) {
+        StatueBaseRenderer.submit(poseStack, collector, 0.5f, lightCoords, overlayCoords, outlineColor, null);
+        if (state != null && state.entityRenderState != null) {
             renderEntityPart(state, poseStack, collector);
         }
     }
@@ -163,10 +137,7 @@ public class GarageKitItemRenderer implements SpecialModelRenderer<GarageKitRend
 
     @Override
     public void getExtents(Consumer<Vector3fc> output) {
-        // 从底座模型获取 GUI 范围
-        PoseStack poseStack = new PoseStack();
-        poseStack.scale(0.5F, 0.5F, 0.5F);
-        baseModel.root().getExtentsForGui(poseStack, output);
+        StatueBaseRenderer.getKitExtents(output);
     }
 
     public record Unbaked() implements SpecialModelRenderer.Unbaked<GarageKitRenderState> {

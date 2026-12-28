@@ -1,7 +1,5 @@
 package com.github.tartaricacid.touhoulittlemaid.item.bauble;
 
-import cn.sh1rocu.touhoulittlemaid.util.transfer.ItemUtil;
-import cn.sh1rocu.touhoulittlemaid.util.transfer.ResourceHandler;
 import com.github.tartaricacid.touhoulittlemaid.advancements.maid.TriggerType;
 import com.github.tartaricacid.touhoulittlemaid.api.bauble.IMaidBauble;
 import com.github.tartaricacid.touhoulittlemaid.api.event.MaidWirelessIOEvent;
@@ -21,6 +19,7 @@ import net.fabricmc.fabric.api.transfer.v1.storage.base.SingleSlotStorage;
 import net.fabricmc.fabric.api.transfer.v1.transaction.Transaction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.phys.Vec3;
 
@@ -30,7 +29,7 @@ import java.util.List;
 public class WirelessIOBauble implements IMaidBauble {
     @Override
     public void onTick(EntityMaid maid, ItemStack baubleItem) {
-        if (maid.level.isClientSide() || maid.tickCount % 100 != 0 || maid.guiOpening) {
+        if (maid.level.isClientSide() || (maid.tickCount + maid.getId()) % 100 != 0 || maid.guiOpening) {
             return;
         }
 
@@ -78,27 +77,27 @@ public class WirelessIOBauble implements IMaidBauble {
         }
     }
 
-    private static boolean allowMove(ItemStack stack, boolean isBlacklist, ResourceHandler<ItemVariant> filterList) {
-        for (int i = 0; i < filterList.size(); i++) {
-            ItemStack filterStack = ItemUtil.getStack(filterList, i);
-            if (ItemStack.isSameItem(stack, filterStack)) {
-                return !isBlacklist;
-            }
-        }
-        return isBlacklist;
-    }
-
     private static void transfer(MaidWirelessIOEvent event, BlockPos chestPos) {
         if (event.isCanceled()) {
             return;
         }
-        // 在事件返回后选取可用槽，两个方向共享同一套禁用规则和先堆叠后填空的顺序。
-        var slots = new ArrayList<SingleSlotStorage<ItemVariant>>();
+        // 监听器可以调整过滤器。事件结束后只读一次样品，按物品种类匹配，不为每个源槽重建九个物品栈。
+        var filter = event.getFilterInv();
+        var matches = new ArrayList<Item>(filter.size());
+        for (int i = 0; i < filter.size(); i++) {
+            var sample = filter.getResource(i);
+            if (!sample.isBlank()) matches.add(sample.getItem());
+        }
+        boolean blacklist = event.isBlacklist();
+        if (!blacklist && matches.isEmpty()) return;
+        // 两个方向共享同一套禁用规则和先堆叠后填空的顺序。
+        var slots = new ArrayList<SingleSlotStorage<ItemVariant>>(event.getMaidInv().size());
         for (int i = 0; i < event.getMaidInv().size(); i++) {
             if (i < event.getSlotConfig().size() && !event.getSlotConfig().get(i)) {
                 slots.add(event.getMaidInv().getSlot(i));
             }
         }
+        if (slots.isEmpty()) return;
         var maidSlots = new CombinedSlottedStorage<>(slots);
         boolean chestToMaid = event instanceof MaidWirelessIOEvent.ChestToMaid;
         Storage<ItemVariant> source = chestToMaid ? event.getChestInv() : maidSlots;
@@ -106,7 +105,7 @@ public class WirelessIOBauble implements IMaidBauble {
         int delayTicks = 0;
         for (StorageView<ItemVariant> view : source.nonEmptyViews()) {
             ItemVariant variant = view.getResource();
-            if (variant.isBlank() || !allowMove(variant.toStack(), event.isBlacklist(), event.getFilterInv())) {
+            if (variant.isBlank() || matches.contains(variant.getItem()) == blacklist) {
                 continue;
             }
             long moved;

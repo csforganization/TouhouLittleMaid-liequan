@@ -208,6 +208,11 @@ def run():
             follow(game, 'walk before', '16.5 80 8.5', walking=True)
             require(entity_data(game, RADIUS) == '8', 'Unexpected follow radius')
             follow(game, 'recall before', '40.5 80 8.5')
+            # An escape can land on the observer. Vanilla player push momentum survives /tp
+            # and spoils the next fixed-owner sample. Keep the position assertion exact.
+            game.command('team add before_walk', 'Created team')
+            game.command('team modify before_walk collisionRule never', 'Collision rule for team')
+            game.command('team join before_walk TlmTest', 'Added TlmTest to team')
             glow = contact(game)
             elapsed = follow(game, 'recall after', '-23.5 80 8.5')
             x, _, z = pos(game, MAID)
@@ -216,6 +221,7 @@ def run():
             require(int(entity_data(game, 'PortalCooldown')) == 290 - elapsed and
                     remaining == max(0, glow - elapsed), 'Owner follow changed portal timers')
             require(entity_data(game, 'UUID') == UID and entity_data(game, 'Owner') == owner, 'Pair changed')
+            game.command('team remove before_walk', 'Removed team')
             walk_into_portal(game, owner)
         # The first maid can finish inside the future altar footprint (x,z = 4..11).
         # Move her only after the live gate, movement and cooldown assertions are over.

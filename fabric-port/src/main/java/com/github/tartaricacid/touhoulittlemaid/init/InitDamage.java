@@ -2,6 +2,7 @@ package com.github.tartaricacid.touhoulittlemaid.init;
 
 import com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil;
 import com.github.tartaricacid.touhoulittlemaid.entity.projectile.EntityDanmaku;
+import com.github.tartaricacid.touhoulittlemaid.entity.projectile.GoheiDamageSource;
 import net.minecraft.core.Registry;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.data.worldgen.BootstrapContext;
@@ -16,11 +17,9 @@ public final class InitDamage {
 
     public static DamageSource danmakuDamage(Entity thrower, EntityDanmaku danmaku) {
         var damageTypes = thrower.level().registryAccess().lookupOrThrow(Registries.DAMAGE_TYPE);
-        if (danmaku.isHurtEnderman()) {
-            return new DamageSource(damageTypes.getOrThrow(DANMAKU_ENDER_KILLER), danmaku, thrower);
-        } else {
-            return new DamageSource(damageTypes.getOrThrow(DANMAKU), danmaku, thrower);
-        }
+        var type = damageTypes.getOrThrow(danmaku.isHurtEnderman() ? DANMAKU_ENDER_KILLER : DANMAKU);
+        return danmaku.getMagicDamage() > 0 ? new GoheiDamageSource(type, danmaku, thrower)
+                : new DamageSource(type, danmaku, thrower);
     }
 
     public static void bootstrap(BootstrapContext<DamageType> context) {

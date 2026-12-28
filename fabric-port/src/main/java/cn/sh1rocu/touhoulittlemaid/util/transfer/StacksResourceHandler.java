@@ -28,19 +28,21 @@ public abstract class StacksResourceHandler<S, T extends TransferVariant<?>> imp
     protected NonNullList<S> stacks;
     protected final Codec<NonNullList<S>> codec;
 
-    private final ArrayList<StackJournal> snapshotJournals;
+    private final ArrayList<StackJournal> snapshotJournals = new ArrayList<>();
 
     protected StacksResourceHandler(int size, S emptyStack, Codec<S> stackCodec) {
-        this(NonNullList.withSize(size, emptyStack), emptyStack, stackCodec);
+        this(NonNullList.withSize(size, emptyStack), emptyStack, stackCodec, false);
     }
 
     protected StacksResourceHandler(NonNullList<S> stacks, S emptyStack, Codec<S> stackCodec) {
+        this(stacks, emptyStack, stackCodec, true);
+    }
+
+    private StacksResourceHandler(NonNullList<S> stacks, S emptyStack, Codec<S> stackCodec, boolean copy) {
         this.emptyStack = emptyStack;
-        this.stacks = mutableCopyOf(stacks);
+        this.stacks = copy ? mutableCopyOf(stacks) : stacks;
         // Don't use NonNullList.codecOf because it creates an unmodifiable list
         this.codec = stackCodec.listOf().xmap(this::mutableCopyOf, Function.identity());
-        this.snapshotJournals = new ArrayList<>(this.stacks.size());
-        updateStacksSize();
     }
 
     /**
@@ -57,19 +59,27 @@ public abstract class StacksResourceHandler<S, T extends TransferVariant<?>> imp
      */
     protected void setStacks(NonNullList<S> stacks) {
         this.stacks = mutableCopyOf(stacks);
-        updateStacksSize();
+        trimJournals();
     }
 
-    private void updateStacksSize() {
-        snapshotJournals.ensureCapacity(stacks.size());
-        // Add missing entries
-        while (snapshotJournals.size() < stacks.size()) {
-            snapshotJournals.add(new StackJournal(snapshotJournals.size()));
-        }
-        // Remove superfluous entries
+    private void trimJournals() {
         if (snapshotJournals.size() > stacks.size()) {
             snapshotJournals.subList(stacks.size(), snapshotJournals.size()).clear();
         }
+    }
+
+    // 读取、直接装入存档和失败的转移都不需要回滚日志。嵌套事务必须复用同一个槽位的日志。
+    private StackJournal journal(int index) {
+        if (index >= snapshotJournals.size()) {
+            snapshotJournals.ensureCapacity(stacks.size());
+            while (snapshotJournals.size() <= index) snapshotJournals.add(null);
+        }
+        var journal = snapshotJournals.get(index);
+        if (journal == null) {
+            journal = new StackJournal(index);
+            snapshotJournals.set(index, journal);
+        }
+        return journal;
     }
 
     @Override
@@ -81,7 +91,7 @@ public abstract class StacksResourceHandler<S, T extends TransferVariant<?>> imp
     public void deserialize(ValueInput input) {
         input.read(VALUE_IO_KEY, codec).ifPresent(l -> {
             stacks = l;
-            updateStacksSize();
+            trimJournals();
         });
     }
 
@@ -222,7 +232,7 @@ public abstract class StacksResourceHandler<S, T extends TransferVariant<?>> imp
             int inserted = Math.min(amount, getCapacity(index, resource) - currentAmount);
 
             if (inserted > 0) {
-                snapshotJournals.get(index).updateSnapshots(transaction);
+                journal(index).updateSnapshots(transaction);
                 stacks.set(index, getStackFrom(resource, currentAmount + inserted));
                 return inserted;
             }
@@ -243,7 +253,7 @@ public abstract class StacksResourceHandler<S, T extends TransferVariant<?>> imp
             int extracted = Math.min(amount, currentAmount);
 
             if (extracted > 0) {
-                snapshotJournals.get(index).updateSnapshots(transaction);
+                journal(index).updateSnapshots(transaction);
                 stacks.set(index, getStackFrom(resource, currentAmount - extracted));
                 return extracted;
             }

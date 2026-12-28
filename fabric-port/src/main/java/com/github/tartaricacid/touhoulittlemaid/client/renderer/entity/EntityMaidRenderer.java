@@ -10,6 +10,7 @@ import com.github.tartaricacid.touhoulittlemaid.client.renderer.entity.layer.*;
 import com.github.tartaricacid.touhoulittlemaid.client.renderer.entity.state.EntityMaidRenderState;
 import com.github.tartaricacid.touhoulittlemaid.client.renderer.entity.state.ModelType;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import com.github.tartaricacid.touhoulittlemaid.entity.passive.WorkHand;
 import com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
@@ -22,6 +23,9 @@ import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Mob;
 import org.jetbrains.annotations.Nullable;
+
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
 
 public class EntityMaidRenderer extends MobRenderer<EntityMaid, EntityMaidRenderState, EntityMaidModel> {
     private static final Identifier DEFAULT_TEXTURE = IdentifierUtil.modLoc("textures/entity/empty.png");
@@ -47,6 +51,12 @@ public class EntityMaidRenderer extends MobRenderer<EntityMaid, EntityMaidRender
         AddMaidLayerEvent.LEGACY.invoker().post(new AddMaidLayerEvent.Legacy(context, this));
     }
 
+    /** 可选外观模组提供当前帧的定位矩阵，回调须同步执行并在返回前还原 poses。 */
+    public void submitEquipment(EntityMaidRenderState state, PoseStack poses, SubmitNodeCollector collector,
+                                BiFunction<String, Consumer<PoseStack>, Boolean> locators) {
+        geckoRenderer.submitEquipment(state, poses, collector, locators);
+    }
+
     @Override
     public EntityMaidRenderState createRenderState() {
         return new EntityMaidRenderState();
@@ -55,9 +65,11 @@ public class EntityMaidRenderer extends MobRenderer<EntityMaid, EntityMaidRender
     @Override
     public void extractRenderState(EntityMaid maid, EntityMaidRenderState state, float partialTicks) {
         state.clear();
-        super.extractRenderState(maid, state, partialTicks);
-        HumanoidMobRenderer.extractHumanoidRenderState(maid, state, partialTicks, itemModelResolver);
-        EntityMaidRenderState.extractRenderState(maid, state, partialTicks, blockModelResolver, itemModelResolver, getGeckoEntity(maid));
+        try (var hand = WorkHand.forRender(maid)) {
+            super.extractRenderState(maid, state, partialTicks);
+            HumanoidMobRenderer.extractHumanoidRenderState(maid, state, partialTicks, itemModelResolver);
+            EntityMaidRenderState.extractRenderState(maid, state, partialTicks, blockModelResolver, itemModelResolver, getGeckoEntity(maid));
+        }
     }
 
     @Nullable

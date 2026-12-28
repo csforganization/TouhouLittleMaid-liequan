@@ -8,7 +8,7 @@ import math
 
 import backup_smoke as backup
 from admin_smoke import result
-from backup_arrow_smoke import now
+from backup_arrow_smoke import approach, now
 from backup_death_smoke import FILM, GRAVES, MAIDS, PLAYER, count
 from meal_resume_smoke import KEEP, PROGRESS, SOUP, SWORD
 from nimble_break_smoke import ARROW, CLOTH, NEIGHBOR, SLOTS, check, shoot, step, wear
@@ -46,7 +46,8 @@ def interrupt(game):
     game.command(f'data modify entity {MAID} {SLOTS}[0] set value {{id:"{NEIGHBOR}",count:1}}', 'Modified entity data')
     wear(game, 63)
     shoot(game, 'arrow')
-    step(game, 2)
+    approach(game)
+    step(game, 1)
     check(game, None)
     require(entity_data(game, 'Health') == '20.0f' and entity_data(game, 'Pos') != '[8.5d, 80.0d, 8.5d]', 'Dodge failed')
     game.command('kill ' + ARROW, 'Killed')

@@ -1,5 +1,10 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.passive;
 
+import com.github.tartaricacid.touhoulittlemaid.admin.MaidArchive;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacyEncounter;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacyMigration;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacyRecord;
+import com.github.tartaricacid.touhoulittlemaid.migration.MaidSnapshot;
 import cn.sh1rocu.touhoulittlemaid.api.extension.IEntity;
 import cn.sh1rocu.touhoulittlemaid.util.transfer.ItemUtil;
 import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
@@ -13,15 +18,18 @@ import com.github.tartaricacid.touhoulittlemaid.client.entity.GeckoMaidEntity;
 import com.github.tartaricacid.touhoulittlemaid.config.ServerConfig;
 import com.github.tartaricacid.touhoulittlemaid.datagen.tag.TagEntity;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.MaidBrain;
+import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidUpdateActivityFromSchedule;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.control.MaidMoveControl;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.navigation.MaidPathNavigation;
 import com.github.tartaricacid.touhoulittlemaid.entity.chatbubble.ChatBubbleDataCollection;
 import com.github.tartaricacid.touhoulittlemaid.entity.chatbubble.ChatBubbleRegister;
+import com.github.tartaricacid.touhoulittlemaid.entity.data.TaskData;
 import com.github.tartaricacid.touhoulittlemaid.entity.favorability.Type;
 import com.github.tartaricacid.touhoulittlemaid.entity.projectile.MaidFishingHook;
 import com.github.tartaricacid.touhoulittlemaid.entity.task.TaskManager;
 import com.github.tartaricacid.touhoulittlemaid.init.InitTrigger;
 import com.github.tartaricacid.touhoulittlemaid.network.message.SendEffectPackage;
+import com.github.tartaricacid.touhoulittlemaid.util.AirSpace;
 import com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil;
 import com.github.tartaricacid.touhoulittlemaid.util.migrate.EntityTypeUtil;
 import com.github.tartaricacid.touhoulittlemaid.world.backups.MaidBackupsManager;
@@ -30,6 +38,7 @@ import com.google.common.collect.Lists;
 import net.fabricmc.fabric.api.attachment.v1.AttachmentType;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -39,6 +48,7 @@ import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.sounds.SoundEvent;
+import net.minecraft.util.Mth;
 import net.minecraft.util.Util;
 import net.minecraft.util.profiling.Profiler;
 import net.minecraft.world.DifficultyInstance;
@@ -57,6 +67,7 @@ import net.minecraft.world.entity.schedule.Activity;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.ServerLevelAccessor;
+import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.pathfinder.Path;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
@@ -72,6 +83,130 @@ import static com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.MaidBrain
 import static com.github.tartaricacid.touhoulittlemaid.inventory.handler.MaidBackpackHandler.BACKPACK_ITEM_SLOT;
 
 public class EntityMaid extends MaidManagerHost implements IEntity, CrossbowAttackMob {
+    public long archiveGeneration;
+    public long archiveRevision;
+    private boolean worldLoad;
+    @Nullable private CompoundTag pendingLegacy;
+    private boolean convertedCarrier;
+    @Nullable private CompoundTag blockedLegacy;
+    private boolean heldPassengers;
+
+    public void expectWorldData() {
+        worldLoad = true;
+    }
+
+    public boolean legacyBlocked() {
+        return blockedLegacy != null;
+    }
+
+    public boolean heldAfterWriteFailure() {
+        return blockedLegacy != null && blockedLegacy.contains(LegacyRecord.WRITE_FAILURE)
+                && !blockedLegacy.contains(LegacyRecord.DUPLICATE);
+    }
+
+    /** 挂起实体不会加载主人及档案计数。只能凭保存的原始身份重建写入故障标记。 */
+    public boolean failedWriteMatches(MaidArchive.Entry entry) {
+        var raw = blockedLegacy;
+        return raw != null && raw.get(LegacyRecord.WRITE_FAILURE) instanceof CompoundTag
+                && entry.id().equals(LegacyRecord.uuid(raw, TAG_UUID))
+                && entry.owner().equals(LegacyRecord.uuid(raw, "Owner"))
+                && LegacyRecord.integer(raw.get(MaidArchive.GENERATION), entry.generation(), entry.generation())
+                && LegacyRecord.integer(raw.get(MaidArchive.REVISION), entry.revision(), entry.revision());
+    }
+
+    public boolean fromConvertedCarrier() {
+        return convertedCarrier;
+    }
+
+    public boolean hasMatchingWorldData(MaidArchive.Entry entry) {
+        return pendingLegacy != null && !convertedCarrier && getOwnerReference() != null
+                && entry.id().equals(getUUID()) && entry.owner().equals(getOwnerReference().getUUID())
+                && entry.generation() == archiveGeneration && entry.revision() == archiveRevision;
+    }
+
+    /** 仅在服务端主线程的 UUID 登记前调用。冲突记录和无法读取的旧记录一样原样留存。 */
+    public boolean blockConflictingLegacy() {
+        if (pendingLegacy == null) return false;
+        blockedLegacy = pendingLegacy;
+        pendingLegacy = null;
+        return true;
+    }
+
+    public void holdDuplicate() {
+        if (blockedLegacy != null || blockConflictingLegacy()) {
+            blockedLegacy = LegacyRecord.holdDuplicate(this, blockedLegacy);
+        }
+    }
+
+    @Override
+    public void load(ValueInput input) {
+        boolean world = worldLoad;
+        worldLoad = false;
+        var raw = world ? LegacyRecord.source(input) : null;
+        if (raw == null || !(level() instanceof ServerLevel server)) {
+            super.load(input);
+            return;
+        }
+        if (LegacyEncounter.valid(server, raw, false)) {
+            // 只保留到区段管理器核实身份。即使是当前版本，也要能原样保存冲突记录。
+            pendingLegacy = raw;
+            try {
+                super.load(input);
+                return;
+            } catch (RuntimeException | LinkageError | StackOverflowError failure) {
+                LegacyEncounter.failed(raw, failure);
+            }
+        }
+        pendingLegacy = null;
+        heldPassengers = raw.contains(TAG_PASSENGERS);
+        blockedLegacy = LegacyRecord.suspend(this, raw);
+    }
+
+    @Override
+    public void saveWithoutId(ValueOutput output) {
+        if (blockedLegacy != null && LegacyRecord.save(this, output, blockedLegacy, heldPassengers)) return;
+        if (MaidSnapshot.writingWorld(output)) {
+            MaidSnapshot.writeWorld(this, output, super::saveWithoutId, this::saveRecoveryInventory);
+        } else {
+            super.saveWithoutId(output);
+        }
+    }
+
+    // 独立于出错的实体附加数据回调，分别保留仍能写出的背包、工作格和装备。
+    private void saveRecoveryInventory(ValueOutput output) {
+        MaidSnapshot.attempt(() -> itemManager.save(output));
+        MaidSnapshot.attempt(() -> backpackManager.save(output));
+        var slots = output.child("equipment");
+        for (var slot : EquipmentSlot.values()) {
+            MaidSnapshot.attempt(() -> {
+                var item = slot == EquipmentSlot.MAINHAND ? equippedMainHand() : getItemBySlot(slot);
+                if (!item.isEmpty()) slots.store(slot.getName(), ItemStack.CODEC, item);
+            });
+        }
+    }
+
+    // 原版 Fabric 的外观字段与 Showcase 的服务端授权库独立。保留值，但不据此伪造模型授权。
+    @Nullable private LegacyLook legacyLook;
+
+    private record LegacyLook(boolean enabled, String id, String texture, String name) {
+        @Nullable
+        static LegacyLook read(ValueInput input) {
+            boolean enabled = input.getBooleanOr("IsYsmModel", false);
+            String id = input.getStringOr("YsmModelId", "");
+            String texture = input.getStringOr("YsmModelTexture", "");
+            String name = input.getStringOr("YsmModelName", "");
+            return enabled || !id.isEmpty() || !texture.isEmpty() || !name.isEmpty()
+                    ? new LegacyLook(enabled, id, texture, name) : null;
+        }
+
+        void save(ValueOutput output) {
+            output.putBoolean("IsYsmModel", enabled);
+            output.putString("YsmModelId", id);
+            output.putString("YsmModelTexture", texture);
+            output.putString("YsmModelName", name);
+        }
+    }
+
     public static final Identifier ENTITY_ID = IdentifierUtil.modLoc("maid");
     public static final ResourceKey<EntityType<?>> ENTITY_KEY = ResourceKey.create(Registries.ENTITY_TYPE, ENTITY_ID);
     public static final EntityType<EntityMaid> TYPE = EntityType.
@@ -81,6 +216,19 @@ public class EntityMaid extends MaidManagerHost implements IEntity, CrossbowAtta
             .build(ENTITY_KEY);
 
     private boolean isAddedToLevel;
+    @Nullable ItemStack workHand;
+    int nextHandAction;
+
+    @Override
+    public ItemStack getItemBySlot(EquipmentSlot slot) {
+        if (slot == EquipmentSlot.MAINHAND && workHand != null) return workHand;
+        return super.getItemBySlot(slot);
+    }
+
+    /** 库存事务必须始终读原装备槽，不能把交互中已经取出的物品再算成库存。 */
+    public ItemStack equippedMainHand() {
+        return super.getItemBySlot(EquipmentSlot.MAINHAND);
+    }
 
     /**
      * AI 超时检测
@@ -145,9 +293,26 @@ public class EntityMaid extends MaidManagerHost implements IEntity, CrossbowAtta
     }
 
     @Override
+    public <A> @Nullable A setAttached(AttachmentType<A> type, @Nullable A value) {
+        A previous = super.setAttached(type, value);
+        // /data 在实体重读完成后才写入 Fabric 附件。面板、指令和联动写入走同一个变更入口。
+        if (type == TaskData.TYPE && taskManager != null && brain != null) {
+            if (level() instanceof ServerLevel server) {
+                taskManager.onTaskChanged(server, (TaskData) previous, (TaskData) value);
+            } else if (animationManager != null && previous instanceof TaskData before
+                    && (!(value instanceof TaskData after) || !before.taskId().equals(after.taskId()) || before.schedule() != after.schedule())) {
+                // 首次同步任务、移动 Home 中心或调整半径不会打断正在显示的工作动作。
+                animationManager.clearWorkItem();
+            }
+        }
+        return previous;
+    }
+
+    @Override
     protected void defineSynchedData(SynchedEntityData.Builder builder) {
         super.defineSynchedData(builder);
-        builder.define(DATA_SYNC_INVULNERABLE, this.isInvulnerable());
+        // Entity 在装备栏初始化前定义同步数据。部分模组的无敌判定需要先读取盔甲。
+        builder.define(DATA_SYNC_INVULNERABLE, false);
         builder.define(BACKPACK_ITEM_SHOW, ItemStack.EMPTY);
         builder.define(CHAT_BUBBLE, ChatBubbleDataCollection.getEmptyCollection());
     }
@@ -178,7 +343,8 @@ public class EntityMaid extends MaidManagerHost implements IEntity, CrossbowAtta
 
     @Override
     protected void customServerAiStep(ServerLevel level) {
-        long timeRecord = Util.getNanos();
+        boolean debugTiming = MAID_AI_TIME_DEBUG.get();
+        long timeRecord = debugTiming ? Util.getNanos() : 0;
 
         // 当玩家打开女仆的 GUI 时，暂停女仆的 Brain 执行
         if (!guiOpening) {
@@ -189,8 +355,8 @@ public class EntityMaid extends MaidManagerHost implements IEntity, CrossbowAtta
 
         // 如果开启了 Debug 模式，此处会记录每次 AI 执行的时间
         // 超过 50ms 就会在控制台输出警告日志，方便开发者定位性能问题
-        timeRecord = Util.getNanos() - timeRecord;
-        if (MAID_AI_TIME_DEBUG.get() && timeRecord > WARNING_TIME_NANOS) {
+        if (debugTiming) timeRecord = Util.getNanos() - timeRecord;
+        if (timeRecord > WARNING_TIME_NANOS) {
             double timeMs = timeRecord / 1000000.0;
             BlockPos blockPos = this.blockPosition();
             String taskId = this.getTask().getUid().toString();
@@ -207,17 +373,15 @@ public class EntityMaid extends MaidManagerHost implements IEntity, CrossbowAtta
 
     @Override
     public void tick() {
-        MaidTickEvent maidTickEvent = new MaidTickEvent(this);
-        MaidTickEvent.CALLBACK.invoker().post(maidTickEvent);
-        if (!maidTickEvent.isCanceled()) {
+        if (blockedLegacy != null) return;
+        if (level() instanceof ServerLevel) taskManager.enforceDisabledTask();
+        if (!MaidTickEvent.isTickCanceled(this)) {
             super.tick();
-            this.getMaidBauble().fireEvent((b, s) -> {
-                b.onTick(this, s);
-                return false;
-            });
+            this.getMaidBauble().tick(this);
         }
 
         if (this.level instanceof ServerLevel serverLevel) {
+            if (getOwnerReference() != null) MaidArchive.get(serverLevel).tick(this);
             // 先扩为 long，避免大间隔乘法溢出和 abs(Integer.MIN_VALUE) 仍为负数。
             long interval = ServerConfig.MAID_BACKUP_INTERVAL_SECONDS.get() * 20L;
             long offset = Math.abs((long) this.getUUID().hashCode()) % interval;
@@ -234,7 +398,7 @@ public class EntityMaid extends MaidManagerHost implements IEntity, CrossbowAtta
         this.backpackManager.tick();
         this.soundManager.tick();
         this.climbManager.tick();
-        this.particleManager.tick();
+        if (level().isClientSide()) this.particleManager.tick();
         this.miscManager.tick();
         this.gameManager.tick();
     }
@@ -269,7 +433,32 @@ public class EntityMaid extends MaidManagerHost implements IEntity, CrossbowAtta
 
     @Override
     public InteractionResult mobInteract(Player playerIn, InteractionHand hand) {
+        if (blockedLegacy != null) {
+            playerIn.sendSystemMessage(Component.translatable("message.touhou_little_maid.migration.invalid"));
+            return InteractionResult.FAIL;
+        }
         return this.miscManager.mobInteract(playerIn, hand);
+    }
+
+    // 原版由附近的正常生物收集可推动的实体并计算挤压伤害，仅暂停本实体的 tick 无法隔离。
+    @Override
+    public boolean isPushable() {
+        return blockedLegacy == null && super.isPushable();
+    }
+
+    @Override
+    public boolean isAttackable() {
+        return blockedLegacy == null && super.isAttackable();
+    }
+
+    @Override
+    public boolean canBeSeenAsEnemy() {
+        return blockedLegacy == null && super.canBeSeenAsEnemy();
+    }
+
+    @Override
+    public boolean canBeHitByProjectile() {
+        return blockedLegacy == null && super.canBeHitByProjectile();
     }
 
     @Override
@@ -277,7 +466,7 @@ public class EntityMaid extends MaidManagerHost implements IEntity, CrossbowAtta
         super.pushEntities();
 
         // 只有拾物模式开启，驯服状态下才可以捡起物品
-        if (this.isPickup() && this.isTame()) {
+        if (!level().isClientSide() && this.isPickup() && this.isTame()) {
             itemManager.pickupEntities();
         }
     }
@@ -294,7 +483,7 @@ public class EntityMaid extends MaidManagerHost implements IEntity, CrossbowAtta
 
     @Override
     public boolean hurtServer(ServerLevel level, DamageSource source, float amount) {
-        return combatManager.hurtServer(level, source, amount, super::hurtServer);
+        return blockedLegacy == null && combatManager.hurtServer(level, source, amount, super::hurtServer);
     }
 
 //    @Nullable
@@ -334,16 +523,31 @@ public class EntityMaid extends MaidManagerHost implements IEntity, CrossbowAtta
     @Override
     public void onAddedToLevel() {
         this.isAddedToLevel = true;
+        if (blockedLegacy != null) return;
         if (this.level instanceof ServerLevel server) {
             // 区段可能从未开始跟踪就被保存并卸载，不能等 onTrackingEnd 才登记。
-            updateMaidIndex(server.getEntity(getUUID()) != this);
+            // 在首次建档成功前保留原件，避免碰到只能读、不能重新序列化的旧附件。
+            boolean hidden = server.getEntity(getUUID()) != this;
+            try {
+                if (pendingLegacy != null && isAlive() && LegacyEncounter.original(pendingLegacy, false)
+                        && LegacyMigration.onEncounter(server.getServer())) LegacyEncounter.contents(server, this);
+                MaidArchive.get(server).track(this, hidden);
+            } catch (RuntimeException | LinkageError | StackOverflowError failure) {
+                if (!blockConflictingLegacy()) throw failure;
+                LegacyEncounter.snapshotFailed(this, failure);
+            } finally {
+                pendingLegacy = null;
+            }
+            if (blockedLegacy == null) updateMaidIndex(hidden);
         }
     }
 
     @Override
     public void onRemovedFromLevel() {
         this.isAddedToLevel = false;
-        if (this.level instanceof ServerLevel) {
+        if (blockedLegacy != null) return;
+        if (this.level instanceof ServerLevel server) {
+            if (isAlive()) MaidArchive.get(server).track(this, true);
             updateMaidIndex(true);
         }
     }
@@ -365,7 +569,7 @@ public class EntityMaid extends MaidManagerHost implements IEntity, CrossbowAtta
 
     @Override
     public void die(DamageSource cause) {
-        this.deathManager.die(cause, super::die);
+        if (blockedLegacy == null) this.deathManager.die(cause, super::die);
     }
 
     public boolean isDead() {
@@ -422,6 +626,14 @@ public class EntityMaid extends MaidManagerHost implements IEntity, CrossbowAtta
     }
 
     @Override
+    public boolean hasLineOfSight(Entity target) {
+        if (target instanceof LivingEntity && level() instanceof ServerLevel server && getTask() instanceof IRangedAttackTask) {
+            return combatManager.hasRangedSight(server, target);
+        }
+        return super.hasLineOfSight(target);
+    }
+
+    @Override
     public boolean canAttack(LivingEntity target) {
         if (this.getTask() instanceof IAttackTask attackTask) {
             return attackTask.canAttack(this, target);
@@ -432,6 +644,9 @@ public class EntityMaid extends MaidManagerHost implements IEntity, CrossbowAtta
     @Override
     public void addAdditionalSaveData(ValueOutput output) {
         super.addAdditionalSaveData(output);
+        if (legacyLook != null) legacyLook.save(output);
+        if (archiveGeneration != 0) output.putLong(MaidArchive.GENERATION, archiveGeneration);
+        if (archiveRevision != 0) output.putLong(MaidArchive.REVISION, archiveRevision);
 
         this.statsManager.save(output);
         this.itemManager.save(output);
@@ -451,6 +666,10 @@ public class EntityMaid extends MaidManagerHost implements IEntity, CrossbowAtta
             previousBrain.stopAll(serverLevel, this);
         }
         super.readAdditionalSaveData(input);
+        legacyLook = LegacyLook.read(input);
+        convertedCarrier = input.getIntOr(LegacyEncounter.CONVERTED, 0) == 1;
+        archiveGeneration = input.getLongOr(MaidArchive.GENERATION, 0);
+        archiveRevision = input.getLongOr(MaidArchive.REVISION, 0);
         // 原版仅在读到 Brain 时重建行为。省略它的召唤也要绑定已加载的任务和日程附件。
         if (this.brain == previousBrain && this.level() instanceof ServerLevel) {
             this.brain = makeBrain(previousBrain.pack());
@@ -459,11 +678,16 @@ public class EntityMaid extends MaidManagerHost implements IEntity, CrossbowAtta
         this.statsManager.read(input);
         this.itemManager.read(input);
         this.backpackManager.read(input);
-        this.deathManager.read(input);
+        this.deathManager.read(input, pendingLegacy != null && LegacyEncounter.original(pendingLegacy, false));
         this.favorabilityManager.read(input);
         this.taskManager.read(input);
         this.killRecordManager.read(input);
         this.aiChatManager.read(input);
+        // 星盘、背包容量和日程恢复后，只收好实物，绝不在读档时再次向水源取液。
+        if (level() instanceof ServerLevel) {
+            BucketHand.recover(this, input);
+            WorkGrip.recover(this, input);
+        }
 
         // 因为原版的无敌状态不会自动同步，故需要在这里手动设置同步
         this.setSyncInvulnerable(this.isInvulnerable());
@@ -475,12 +699,15 @@ public class EntityMaid extends MaidManagerHost implements IEntity, CrossbowAtta
 
     @Override
     protected void dropEquipment(ServerLevel level) {
-        this.deathManager.dropEquipment(level);
+        if (blockedLegacy == null) this.deathManager.dropEquipment(level);
     }
 
     @Override
     public void remove(RemovalReason reason) {
-        this.deathManager.remove(reason);
+        if (blockedLegacy == null && reason == RemovalReason.DISCARDED && level() instanceof ServerLevel server && !isRemoved()) {
+            MaidArchive.get(server).beforeDiscard(this);
+        }
+        if (blockedLegacy == null) this.deathManager.remove(reason);
         super.remove(reason);
     }
 
@@ -763,6 +990,26 @@ public class EntityMaid extends MaidManagerHost implements IEntity, CrossbowAtta
         this.entityData.set(DATA_SYNC_INVULNERABLE, isInvulnerable);
     }
 
+    /** 主人明确切换待命。读档和模型预览只恢复姿势，不替主人变更指令。 */
+    public void setStandby(boolean standby) {
+        if (isMaidInSittingPose() == standby || !(level() instanceof ServerLevel server)) return;
+        setInSittingPose(standby);
+        getNavigation().stop();
+        var brain = getBrain();
+        brain.eraseMemory(MemoryModuleType.WALK_TARGET);
+        brain.eraseMemory(MemoryModuleType.PATH);
+        if (standby) {
+            brain.eraseMemory(MemoryModuleType.ATTACK_TARGET);
+            setTarget(null);
+        }
+        brain.lastScheduleUpdate = server.getGameTime() - 21;
+        MaidUpdateActivityFromSchedule.updateActivityFromSchedule(this);
+        if (!standby && hasHome() && canBrainMoving()) {
+            getSchedulePos().restrictTo(this);
+            getSchedulePos().walkHome(this);
+        }
+    }
+
     @Override
     public void setInSittingPose(boolean inSittingPose) {
         super.setInSittingPose(inSittingPose);
@@ -814,6 +1061,70 @@ public class EntityMaid extends MaidManagerHost implements IEntity, CrossbowAtta
     @SuppressWarnings("deprecation")
     public boolean isPushedByFluid() {
         return !this.getSwimManager().wantToSwim();
+    }
+
+    @Override
+    protected void checkInsideBlocks(List<Entity.Movement> moves, InsideBlockEffectApplier.StepBasedCollector effects) {
+        if (moves.size() == 1 && level() instanceof ServerLevel server) {
+            var move = moves.getFirst();
+            if (AirSpace.swept(server, move, makeBoundingBox(move.to()))) return;
+        }
+        super.checkInsideBlocks(moves, effects);
+    }
+
+    @Override
+    public boolean isInWall() {
+        // 仅跳过眼部探测盒完全处于空气的情况。不缓存方块，活塞或放置方块后本刻就要生效。
+        if (level() instanceof ServerLevel server && !noPhysics && getBbWidth() <= 1.25F) {
+            double radius = (getBbWidth() * 0.8F) * 0.5;
+            double eye = getEyeY();
+            if (AirSpace.empty(server, Mth.floor(getX() - radius), Mth.floor(eye - 5.0E-7), Mth.floor(getZ() - radius),
+                    Mth.floor(getX() + radius), Mth.floor(eye + 5.0E-7), Mth.floor(getZ() + radius))) return false;
+        }
+        return super.isInWall();
+    }
+
+    // 只有纯向下的位移且脚底仍贴着上次的静态支撑面，碰撞结果才必然为零。
+    // 站立中心严格落在方块内时，其中心至少与相邻支撑同样近。边界、悬挑和动态形状仍由原版判断。
+    private boolean standingOnSolidGround() {
+        if (!(level() instanceof ServerLevel server) || !onGround() || isPassenger() || isInWater() || isInLava()) return false;
+        var support = mainSupportingBlockPos.orElse(null);
+        if (support == null) return false;
+        if (getX() <= support.getX() || getX() >= support.getX() + 1
+                || getZ() <= support.getZ() || getZ() >= support.getZ() + 1) return false;
+        double feet = getBoundingBox().minY;
+        if (feet != getY()) return false;
+        var chunk = server.getChunkSource().getChunkNow(support.getX() >> 4, support.getZ() >> 4);
+        if (chunk == null) return false;
+        var state = chunk.getBlockState(support);
+        if (state.getBlock().hasDynamicShape()) return false;
+        if (state.is(Blocks.FARMLAND)) return feet == support.getY() + 15.0 / 16.0;
+        return feet == support.getY() + 1 && state.isCollisionShapeFullBlock(server, support)
+                && !chunk.getBlockState(blockPosition()).hasLargeCollisionShape();
+    }
+
+    @Override
+    protected Vec3 collide(Vec3 movement) {
+        if (movement.x == 0 && movement.z == 0 && movement.y < 0 && movement.y >= -0.12
+                && movement == getDeltaMovement() && standingOnSolidGround()) return Vec3.ZERO;
+        return super.collide(movement);
+    }
+
+    @Override
+    protected void checkSupportingBlock(boolean grounded, @Nullable Vec3 movement) {
+        if (grounded && movement == Vec3.ZERO && standingOnSolidGround()) return;
+        super.checkSupportingBlock(grounded, movement);
+    }
+
+    @Override
+    public void move(MoverType type, Vec3 movement) {
+        // 仅限制场内主动移动，不改属性、寻路倍率、竖直速度或活塞等外部位移。
+        if (type == MoverType.SELF && gameManager.isOnCourt()) {
+            Vec3 limited = gameManager.limitCourtMovement(movement);
+            if (limited != movement && movement == getDeltaMovement()) setDeltaMovement(limited);
+            movement = limited;
+        }
+        super.move(type, movement);
     }
 
     @Override

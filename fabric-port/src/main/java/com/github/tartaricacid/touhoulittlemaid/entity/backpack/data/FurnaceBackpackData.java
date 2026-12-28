@@ -1,12 +1,14 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.backpack.data;
 
+import cn.sh1rocu.touhoulittlemaid.util.transfer.SafeItemStacks;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.ContainerHelper;
 import net.minecraft.world.SimpleContainer;
 import net.minecraft.world.inventory.SimpleContainerData;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
+import net.minecraft.world.item.crafting.Ingredient;
+import net.minecraft.world.item.crafting.RecipeHolder;
 import net.minecraft.world.item.crafting.RecipeManager;
 import net.minecraft.world.item.crafting.RecipeType;
 import net.minecraft.world.item.crafting.SingleRecipeInput;
@@ -20,6 +22,8 @@ public final class FurnaceBackpackData extends SimpleContainer {
     private static final int INPUT = 0, FUEL = 1, OUTPUT = 2;
     private final RecipeManager.CachedCheck<SingleRecipeInput, SmeltingRecipe> recipes = RecipeManager.createCheck(RecipeType.SMELTING);
     private final SimpleContainerData data = new SimpleContainerData(4);
+    private RecipeHolder<SmeltingRecipe> previewRecipe;
+    private ItemStack preview = ItemStack.EMPTY;
 
     public FurnaceBackpackData() {
         super(3);
@@ -30,8 +34,8 @@ public final class FurnaceBackpackData extends SimpleContainer {
     }
 
     public void read(ValueInput input) {
-        clearContent();
-        ContainerHelper.loadAllItems(input, getItems());
+        clearPreview();
+        SafeItemStacks.loadContainer(input, getItems());
         data.set(LIT, input.getIntOr("lit_time", 0));
         data.set(DURATION, input.getIntOr("lit_duration", 0));
         data.set(PROGRESS, input.getIntOr("cooking_progress", 0));
@@ -39,7 +43,7 @@ public final class FurnaceBackpackData extends SimpleContainer {
     }
 
     public void save(ValueOutput output) {
-        ContainerHelper.saveAllItems(output, getItems());
+        SafeItemStacks.saveContainer(output, getItems());
         output.putInt("lit_time", data.get(LIT));
         output.putInt("lit_duration", data.get(DURATION));
         output.putInt("cooking_progress", data.get(PROGRESS));
@@ -49,6 +53,7 @@ public final class FurnaceBackpackData extends SimpleContainer {
     @Override
     public void setItem(int slot, ItemStack stack) {
         if (slot == INPUT && !ItemStack.isSameItemSameComponents(getItem(INPUT), stack)) {
+            clearPreview();
             data.set(PROGRESS, 0);
         }
         super.setItem(slot, stack);
@@ -58,9 +63,15 @@ public final class FurnaceBackpackData extends SimpleContainer {
     public ItemStack removeItem(int slot, int count) {
         ItemStack removed = super.removeItem(slot, count);
         if (slot == INPUT && getItem(INPUT).isEmpty()) {
+            clearPreview();
             data.set(PROGRESS, 0);
         }
         return removed;
+    }
+
+    private void clearPreview() {
+        previewRecipe = null;
+        preview = ItemStack.EMPTY;
     }
 
     public void serverTick(ServerLevel level, EntityMaid maid) {
@@ -70,6 +81,7 @@ public final class FurnaceBackpackData extends SimpleContainer {
         ItemStack input = getItem(INPUT);
         ItemStack fuel = getItem(FUEL);
         if (input.isEmpty()) {
+            if (previewRecipe != null) clearPreview();
             data.set(PROGRESS, 0);
             return;
         }
@@ -78,8 +90,25 @@ public final class FurnaceBackpackData extends SimpleContainer {
             return;
         }
         var single = new SingleRecipeInput(input);
-        var recipe = recipes.getRecipeFor(single, level).orElse(null);
-        ItemStack result = recipe == null ? ItemStack.EMPTY : recipe.value().assemble(single);
+        // 只在普通配方烧制途中复用预览。每刻复核当前表中的同一条目、输入与输出槽；
+        // 生火、出炉、重载以及联动条件均走真实配方匹配和组装。
+        var recipe = previewRecipe;
+        ItemStack result;
+        if (recipe != null && data.get(LIT) > 0 && data.get(PROGRESS) + 1 < recipe.value().cookingTime()
+                && level.recipeAccess().recipes.byKey(recipe.id()) == recipe && recipe.value().matches(single, level)) {
+            result = preview;
+        } else {
+            recipe = recipes.getRecipeFor(single, level).orElse(null);
+            result = recipe == null ? ItemStack.EMPTY : recipe.value().assemble(single);
+            if (recipe != null && recipe.value().getClass() == SmeltingRecipe.class
+                    && recipe.value().input().getClass() == Ingredient.class
+                    && data.get(PROGRESS) + 1 < recipe.value().cookingTime()) {
+                previewRecipe = recipe;
+                preview = result;
+            } else {
+                clearPreview();
+            }
+        }
         ItemStack output = getItem(OUTPUT);
         if (recipe == null || result.isEmpty() || !result.isItemEnabled(level.enabledFeatures())
                 || (!output.isEmpty() && !ItemStack.isSameItemSameComponents(output, result))

@@ -50,7 +50,7 @@ public class ItemMaidBeacon extends DoubleHighBlockItem {
 
     public static ItemStack blockEntityToItemStack(HolderLookup.Provider provider, BlockEntityMaidBeacon beacon) {
         ItemStack stack = InitItems.MAID_BEACON.getDefaultInstance();
-        stack.set(STORAGE_DATA_TAG, beacon.saveWithoutMetadata(provider));
+        stack.set(STORAGE_DATA_TAG, beacon.saveCustomOnly(provider));
         return stack;
     }
 

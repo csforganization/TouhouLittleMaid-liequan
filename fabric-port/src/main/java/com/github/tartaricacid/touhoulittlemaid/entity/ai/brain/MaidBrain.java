@@ -5,11 +5,14 @@ import com.github.tartaricacid.touhoulittlemaid.api.task.IMaidTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.ride.MaidRideBegTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.*;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import com.github.tartaricacid.touhoulittlemaid.entity.task.TaskCooking;
 import com.github.tartaricacid.touhoulittlemaid.init.InitBrains;
 import com.github.tartaricacid.touhoulittlemaid.util.migrate.EntityTypeUtil;
 import com.google.common.collect.ImmutableList;
 import com.google.common.collect.Lists;
 import com.mojang.datafixers.util.Pair;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.world.entity.PathfinderMob;
 import net.minecraft.world.entity.ai.ActivityData;
 import net.minecraft.world.entity.ai.Brain;
 import net.minecraft.world.entity.ai.behavior.*;
@@ -92,7 +95,7 @@ public final class MaidBrain {
         Pair<Integer, BehaviorControl<? super EntityMaid>> maidAwait = Pair.of(1, new MaidAwaitTask());
         Pair<Integer, BehaviorControl<? super EntityMaid>> interactWithDoor = Pair.of(2, MaidInteractWithDoor.create());
         Pair<Integer, BehaviorControl<? super EntityMaid>> walkToTarget = Pair.of(2, new MoveToTargetSink());
-        Pair<Integer, BehaviorControl<? super EntityMaid>> followOwner = Pair.of(3, new MaidFollowOwnerTask(0.5f, 2));
+        Pair<Integer, BehaviorControl<? super EntityMaid>> followOwner = Pair.of(3, new MaidFollowOwnerTask(0.6f, 2));
         Pair<Integer, BehaviorControl<? super EntityMaid>> followOwnerVehicle = Pair.of(3, new MaidFollowOwnerVehicleTask(0.5f, 2));
         Pair<Integer, BehaviorControl<? super EntityMaid>> healSelf = Pair.of(3, new MaidHealSelfTask());
         Pair<Integer, BehaviorControl<? super EntityMaid>> pickupItem = Pair.of(10, new MaidPickupEntitiesTask(EntityMaid::isPickup, 0.6f));
@@ -123,7 +126,7 @@ public final class MaidBrain {
 
         // 女仆随机走动
         Pair<Integer, BehaviorControl<? super EntityMaid>> supplemented = Pair.of(20, getLookAndRandomWalk(maid ->
-                !maid.getSwimManager().isGoingToBreath())
+                !maid.getItemManager().preparingAction() && !maid.getSwimManager().isGoingToBreath())
         );
         Pair<Integer, BehaviorControl<? super EntityMaid>> updateActivity = Pair.of(99, new MaidUpdateActivityFromSchedule());
 
@@ -143,12 +146,9 @@ public final class MaidBrain {
     private static ActivityData<EntityMaid> initWorkActivity(EntityMaid maid) {
         Pair<Integer, BehaviorControl<? super EntityMaid>> updateActivity = Pair.of(99, new MaidUpdateActivityFromSchedule());
         IMaidTask task = maid.getTask();
-        List<Pair<Integer, BehaviorControl<? super EntityMaid>>> pairMaidList = task.createBrainTasks(maid);
-        if (pairMaidList.isEmpty()) {
-            pairMaidList = Lists.newArrayList(updateActivity);
-        } else {
-            pairMaidList.add(updateActivity);
-        }
+        // 工作可以返回共享或不可变列表。通用行为只追加到当前女仆的独立副本。
+        List<Pair<Integer, BehaviorControl<? super EntityMaid>>> pairMaidList = Lists.newArrayList(task.createBrainTasks(maid));
+        pairMaidList.add(updateActivity);
 
         // 拿着蛋糕祈求动作
         pairMaidList.add(Pair.of(6, new MaidBegTask()));
@@ -158,10 +158,15 @@ public final class MaidBrain {
         pairMaidList.add(Pair.of(8, new MaidStealEdibleMoveBlockTask(0.6f)));
         pairMaidList.add(Pair.of(8, new MaidStealEdibleUseTask(2)));
 
-        // 女仆随机走动
+        // 建立大脑时选一次。跨刻搜地、连续采蜜和畜牧时不插入闲逛，跟随、换气和避险照常。
+        var work = pairMaidList.stream().map(Pair::getSecond)
+                .filter(b -> b instanceof MaidMoveToBlockTask || b instanceof MaidChoreTask).findFirst().orElse(null);
         pairMaidList.add(Pair.of(20, getLookAndRandomWalk(e ->
-                e.getTask().enableLookAndRandomWalk(e)
-                && !e.getSwimManager().isGoingToBreath()))
+                !e.getItemManager().preparingAction()
+                && !(work instanceof MaidMoveToBlockTask search && search.searching())
+                && !(work instanceof MaidChoreTask chore && chore.continuing())
+                && e.getTask().enableLookAndRandomWalk(e)
+                && !e.getSwimManager().isGoingToBreath(), task instanceof TaskCooking))
         );
 
         for (IExtraMaidBrain extra : ExtraMaidBrainManager.EXTRA_MAID_BRAINS) {
@@ -255,18 +260,53 @@ public final class MaidBrain {
     }
 
     private static MaidRunOne getLookAndRandomWalk(Predicate<EntityMaid> enableCondition) {
+        return getLookAndRandomWalk(enableCondition, false);
+    }
+
+    private static MaidRunOne getLookAndRandomWalk(Predicate<EntityMaid> enableCondition, boolean cooking) {
         Pair<BehaviorControl<? super EntityMaid>, Integer> lookToPlayer = Pair.of(SetEntityLookTarget.create(EntityTypeUtil.player(), 5), 1);
         Pair<BehaviorControl<? super EntityMaid>, Integer> lookToMaid = Pair.of(SetEntityLookTarget.create(EntityMaid.TYPE, 5), 1);
         Pair<BehaviorControl<? super EntityMaid>, Integer> lookToWolf = Pair.of(SetEntityLookTarget.create(EntityTypeUtil.wolf(), 5), 1);
         Pair<BehaviorControl<? super EntityMaid>, Integer> lookToCat = Pair.of(SetEntityLookTarget.create(EntityTypeUtil.cat(), 5), 1);
         Pair<BehaviorControl<? super EntityMaid>, Integer> lookToParrot = Pair.of(SetEntityLookTarget.create(EntityTypeUtil.parrot(), 5), 1);
-        Pair<BehaviorControl<? super EntityMaid>, Integer> walkRandomly = Pair.of(RandomStroll.stroll(0.3f, 5, 3), 1);
+        Pair<BehaviorControl<? super EntityMaid>, Integer> walkRandomly = Pair.of(idleWalk(cooking), 1);
         Pair<BehaviorControl<? super EntityMaid>, Integer> noLook = Pair.of(new DoNothing(30, 60), 2);
 
-        return new MaidRunOne(
-                ImmutableList.of(lookToPlayer, lookToMaid, lookToWolf, lookToCat, lookToParrot, walkRandomly, noLook),
-                enableCondition
-        );
+        List<Pair<? extends BehaviorControl<? super EntityMaid>, Integer>> choices =
+                ImmutableList.of(lookToPlayer, lookToMaid, lookToWolf, lookToCat, lookToParrot, walkRandomly, noLook);
+        if (!cooking) return new MaidRunOne(choices, enableCondition);
+        // 只记录这次真正启动的闲逛。补货后可以收回它，不能误停跟随、换气或其他工作的移动目标。
+        return new MaidRunOne(choices, enableCondition) {
+            @Override
+            public boolean tryStart(ServerLevel level, EntityMaid maid, long time) {
+                if (!super.tryStart(level, maid, time)) return false;
+                if (walkRandomly.getFirst().getStatus() == Behavior.Status.RUNNING) {
+                    maid.getTaskManager().cooking().rememberStroll(maid);
+                }
+                return true;
+            }
+        };
+    }
+
+    private static BehaviorControl<? super EntityMaid> idleWalk(boolean cooking) {
+        var stroll = RandomStroll.stroll(0.3f, 5, 3);
+        if (!cooking || !(stroll instanceof OneShot<PathfinderMob> walk)) return stroll;
+        // 等料时仍能看向周围的玩家和动物。只给成功的闲逛加间隔，不占用行走目标或延迟补货开工。
+        return new OneShot<EntityMaid>() {
+            private long nextWalk;
+
+            @Override
+            public Set<MemoryModuleType<?>> getRequiredMemories() {
+                return walk.getRequiredMemories();
+            }
+
+            @Override
+            public boolean trigger(ServerLevel level, EntityMaid maid, long time) {
+                if (time < nextWalk || !walk.trigger(level, maid, time)) return false;
+                nextWalk = time + 160 + maid.getRandom().nextInt(161);
+                return true;
+            }
+        };
     }
 
     private static MaidRunOne getLook(Predicate<EntityMaid> enableCondition) {

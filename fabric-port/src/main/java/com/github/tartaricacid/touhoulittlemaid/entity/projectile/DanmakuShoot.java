@@ -1,5 +1,6 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.projectile;
 
+import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.google.common.base.Preconditions;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.entity.LivingEntity;
@@ -18,9 +19,12 @@ public final class DanmakuShoot {
     private LivingEntity target = null;
     private DanmakuColor color = DanmakuColor.RED;
     private DanmakuType type = DanmakuType.PELLET;
-    private int impedingLevel = 0;
+    private int impedingLevel;
+    private int impedingDuration;
+    private int lifetime = EntityDanmaku.MAX_TICKS_EXISTED;
     private float gravity = 0.01f;
     private float damage = 1.0f;
+    private float magicDamage;
     private float velocity = 0.2f;
     private float inaccuracy = 0.2f;
     private double yawTotal = 0;
@@ -31,15 +35,25 @@ public final class DanmakuShoot {
         return new DanmakuShoot();
     }
 
+    private MaidCorrection correction() {
+        return thrower instanceof EntityMaid maid ? MaidCorrection.create(maid, target) : null;
+    }
+
+    private EntityDanmaku projectile(MaidCorrection correction) {
+        var bullet = new EntityDanmaku(world, thrower)
+                .setDamage(damage).setMagicDamage(magicDamage).setGravityVelocity(gravity)
+                .setDanmakuType(type).setColor(color)
+                .setFlight(lifetime, impedingLevel, impedingDuration).setHurtEnderman(hurtEnderman);
+        if (correction != null) bullet.maidShot(correction);
+        return bullet;
+    }
+
     public void aimedShot() {
         Preconditions.checkNotNull(world);
         Preconditions.checkNotNull(thrower);
         Preconditions.checkNotNull(target);
         if (!world.isClientSide()) {
-            EntityDanmaku danmaku = new EntityDanmaku(world, thrower)
-                    .setDamage(damage).setGravityVelocity(gravity)
-                    .setDanmakuType(type).setColor(color)
-                    .setImpedingLevel(impedingLevel).setHurtEnderman(hurtEnderman);
+            EntityDanmaku danmaku = projectile(correction());
             float offset = 0.3f / target.getBbHeight();
             danmaku.shoot(target.getX() - thrower.getX(), target.getY() - thrower.getY() - offset, target.getZ() - thrower.getZ(), velocity, inaccuracy);
             world.addFreshEntity(danmaku);
@@ -58,14 +72,12 @@ public final class DanmakuShoot {
             Vec3 v = new Vec3(target.getX() - thrower.getX(), target.getY() - thrower.getY() - offset, target.getZ() - thrower.getZ());
             double yaw = -(yawTotal / 2);
             double addYaw = yawTotal / (fanNum - 1);
+            var correction = correction();
             for (int i = 1; i <= fanNum; i++) {
                 Vec3 v1 = v.yRot((float) yaw);
                 yaw = yaw + addYaw;
 
-                EntityDanmaku danmaku = new EntityDanmaku(world, thrower)
-                        .setDamage(damage).setGravityVelocity(gravity)
-                        .setDanmakuType(type).setColor(color)
-                        .setImpedingLevel(impedingLevel).setHurtEnderman(hurtEnderman);
+                EntityDanmaku danmaku = projectile(correction);
                 danmaku.shoot(v1.x, v1.y, v1.z, velocity, inaccuracy);
                 world.addFreshEntity(danmaku);
             }
@@ -113,6 +125,11 @@ public final class DanmakuShoot {
         return this;
     }
 
+    public DanmakuShoot setMagicDamage(float magicDamage) {
+        this.magicDamage = magicDamage;
+        return this;
+    }
+
     public DanmakuShoot setTarget(LivingEntity target) {
         this.target = target;
         return this;
@@ -139,7 +156,17 @@ public final class DanmakuShoot {
     }
 
     public DanmakuShoot setImpedingLevel(int level) {
-        this.impedingLevel = level;
+        return setImpeding(level, level > 0 ? (20 + level * 10) * 20 : 0);
+    }
+
+    public DanmakuShoot setImpeding(int amplifier, int ticks) {
+        this.impedingLevel = amplifier;
+        this.impedingDuration = ticks;
+        return this;
+    }
+
+    public DanmakuShoot setLifetime(int ticks) {
+        this.lifetime = Math.clamp(ticks, 1, EntityDanmaku.MAX_TICKS_EXISTED);
         return this;
     }
 

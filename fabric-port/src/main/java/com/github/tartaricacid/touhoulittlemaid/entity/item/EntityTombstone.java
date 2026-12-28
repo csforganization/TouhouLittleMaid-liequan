@@ -1,6 +1,14 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.item;
 
 import cn.sh1rocu.touhoulittlemaid.util.transfer.ItemStacksResourceHandler;
+import cn.sh1rocu.touhoulittlemaid.util.transfer.ItemUtil;
+import com.github.tartaricacid.touhoulittlemaid.admin.MaidArchive;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacyEncounter;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacyRecord;
+import com.github.tartaricacid.touhoulittlemaid.migration.MaidSnapshot;
+import net.minecraft.nbt.CompoundTag;
+import com.github.tartaricacid.touhoulittlemaid.init.InitDataComponent;
+import com.github.tartaricacid.touhoulittlemaid.util.MaidItemStorageHelper;
 import com.github.tartaricacid.touhoulittlemaid.init.InitItems;
 import com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil;
 import com.github.tartaricacid.touhoulittlemaid.util.ItemsUtil;
@@ -53,6 +61,57 @@ public class EntityTombstone extends Entity {
 
     // 墓碑标记所有者，避免其他玩家窃取物品
     private UUID ownerId = Util.NIL_UUID;
+    @Nullable private UUID maidId;
+    private long maidGeneration;
+    private boolean worldLoad;
+    @Nullable private CompoundTag pendingLegacy;
+    @Nullable private CompoundTag blockedLegacy;
+    private boolean heldPassengers;
+
+    public void expectWorldData() {
+        worldLoad = true;
+    }
+
+    public boolean legacyBlocked() {
+        return blockedLegacy != null;
+    }
+
+    /** 只在 UUID 核对前临时持有原件，正常墓碑登记后立即释放。 */
+    public void finishWorldLoad(boolean duplicate) {
+        var raw = blockedLegacy == null ? pendingLegacy : blockedLegacy;
+        pendingLegacy = null;
+        if (duplicate && raw != null) blockedLegacy = LegacyRecord.holdDuplicate(this, raw);
+    }
+
+    public void linkMaid(UUID id, long generation) {
+        this.maidId = id;
+        this.maidGeneration = generation;
+    }
+
+    @Nullable
+    public UUID maidId() {
+        return maidId;
+    }
+
+    public long maidGeneration() {
+        return maidGeneration;
+    }
+
+    // 旧墓碑没有来源字段。只接受唯一且归属相符的顶层胶片，绝不用姓名猜测。
+    private void linkLegacyFilm() {
+        ItemStack film = ItemStack.EMPTY;
+        for (int i = 0; i < items.size(); i++) {
+            if (!items.getResource(i).isOf(InitItems.FILM)) continue;
+            if (!film.isEmpty()) return;
+            film = ItemUtil.getStack(items, i);
+        }
+        var info = film.get(InitDataComponent.MAID_INFO);
+        if (info == null) return;
+        var tag = LegacyRecord.source(info);
+        if (MaidItemStorageHelper.isStoredMaid(tag) && ownerId.equals(LegacyRecord.uuid(tag, "Owner"))) {
+            linkMaid(LegacyRecord.uuid(tag, Entity.TAG_UUID), tag.getLongOr(MaidArchive.GENERATION, 0));
+        }
+    }
 
     public EntityTombstone(EntityType<?> entityTypeIn, Level level) {
         super(entityTypeIn, level);
@@ -81,6 +140,10 @@ public class EntityTombstone extends Entity {
             return InteractionResult.SUCCESS;
         }
 
+        if (blockedLegacy != null) {
+            player.sendSystemMessage(Component.translatable("message.touhou_little_maid.migration.invalid"));
+            return InteractionResult.FAIL;
+        }
         // 主人转换工具可以收回墓碑
         if (player.getUUID().equals(this.ownerId) || itemInHand.is(InitItems.OWNER_CONVERSION_TOOL)) {
             if (!transferItems(player)) {
@@ -129,22 +192,71 @@ public class EntityTombstone extends Entity {
     }
 
     @Override
+    public void load(ValueInput input) {
+        boolean world = worldLoad;
+        worldLoad = false;
+        var raw = world ? LegacyRecord.source(input) : null;
+        if (raw == null || !(level() instanceof ServerLevel server)) {
+            super.load(input);
+            return;
+        }
+        if (LegacyEncounter.valid(server, raw, true)) {
+            try {
+                super.load(input);
+                pendingLegacy = raw;
+                return;
+            } catch (RuntimeException | LinkageError | StackOverflowError failure) {
+                LegacyEncounter.failed(raw, failure);
+            }
+        }
+        heldPassengers = raw.contains(TAG_PASSENGERS);
+        blockedLegacy = LegacyRecord.suspend(this, raw);
+        var owner = LegacyRecord.uuid(raw, OWNER_ID_TAG);
+        ownerId = owner == null ? Util.NIL_UUID : owner;
+    }
+
+    @Override
+    public void saveWithoutId(ValueOutput output) {
+        if (blockedLegacy != null && LegacyRecord.save(this, output, blockedLegacy, heldPassengers)) return;
+        if (MaidSnapshot.writingWorld(output)) {
+            MaidSnapshot.writeWorld(this, output, super::saveWithoutId, this::saveGrave);
+        } else {
+            super.saveWithoutId(output);
+        }
+    }
+
+    @Override
     protected void readAdditionalSaveData(ValueInput input) {
         input.read(OWNER_ID_TAG, UUIDUtil.CODEC).ifPresent(t -> this.ownerId = t);
         this.items.deserialize(input.childOrEmpty(TOMBSTONE_ITEMS_TAG));
+        maidId = input.read("MaidId", UUIDUtil.CODEC).orElse(null);
+        maidGeneration = input.getLongOr(MaidArchive.GENERATION, 0);
+        if (maidId == null) linkLegacyFilm();
         input.read(MAID_NAME_TAG, ComponentSerialization.CODEC).ifPresent(this::setMaidName);
     }
 
     @Override
     protected void addAdditionalSaveData(ValueOutput output) {
+        if (blockedLegacy != null) {
+            output.store(com.mojang.serialization.MapCodec.assumeMapUnsafe(CompoundTag.CODEC), blockedLegacy);
+            return;
+        }
+        saveGrave(output);
+    }
+
+    private void saveGrave(ValueOutput output) {
         output.store(OWNER_ID_TAG, UUIDUtil.CODEC, this.ownerId);
         this.items.serialize(output.child(TOMBSTONE_ITEMS_TAG));
+        if (maidId != null) {
+            output.store("MaidId", UUIDUtil.CODEC, maidId);
+            output.putLong(MaidArchive.GENERATION, maidGeneration);
+        }
         output.store(MAID_NAME_TAG, ComponentSerialization.CODEC, this.getMaidName());
     }
 
     @Override
     public void tick() {
-        if (!this.level.isClientSide()) {
+        if (blockedLegacy == null && !this.level.isClientSide()) {
             this.checkBelowWorld();
         }
     }
@@ -186,7 +298,7 @@ public class EntityTombstone extends Entity {
 
     @Override
     public void remove(RemovalReason reason) {
-        if (reason.shouldDestroy()) {
+        if (blockedLegacy == null && reason.shouldDestroy()) {
             MaidWorldData maidWorldData = MaidWorldData.get(level);
             if (maidWorldData != null) {
                 maidWorldData.removeTombstones(this);

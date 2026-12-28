@@ -10,9 +10,7 @@ public class KaleidoscopeCompat {
     public static final String COOKERY_ID = "kaleidoscope_cookery";
 
     public static void addCropHandlers(SpecialCropManager manager) {
-        if (FabricLoader.getInstance().isModLoaded(COOKERY_ID)) {
-            RiceCropHandler.addCropHandlers(manager);
-        }
+        RiceCropHandler.addCropHandlers(manager);
     }
 
     public static void addBlockFoods(MaidEdibleBlockManager manager) {

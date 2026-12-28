@@ -52,10 +52,13 @@ public class ItemCamera extends Item {
         }
 
         EntityMaid maid = result.get();
-        if (playerIn instanceof ServerPlayer serverPlayer && maid.isAlive() && maid.isOwnedBy(playerIn)
+        if (playerIn instanceof ServerPlayer serverPlayer && !maid.legacyBlocked() && maid.isAlive() && maid.isOwnedBy(playerIn)
                 && !maid.isSleeping() && !playerIn.getCooldowns().isOnCooldown(camera)) {
             ItemStack photo = InitItems.PHOTO.getDefaultInstance();
-            MaidItemStorageHelper.saveMaid(photo, maid, Consumers.nop());
+            if (!MaidItemStorageHelper.trySaveMaid(photo, maid, Consumers.nop())) {
+                playerIn.sendSystemMessage(Component.translatable("message.touhou_little_maid.maid.store_failed"));
+                return InteractionResult.FAIL;
+            }
             playerIn.getInventory().placeItemBackInInventory(photo);
 
             maid.spawnExplosionParticle();

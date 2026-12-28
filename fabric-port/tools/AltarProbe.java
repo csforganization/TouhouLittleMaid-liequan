@@ -123,7 +123,7 @@ final class AltarProbe implements SessionProbe.Scenario {
                 var matches = ClientRecipeEvent.ALTAR_RECIPES.stream()
                         .filter(h -> h.id().identifier().toString().equals("tlm_test:reload_only")).toList();
                 if (parts[1].equals("absent")) {
-                    if (!matches.isEmpty() || ClientRecipeEvent.ALTAR_RECIPES.size() != 49) return;
+                    if (!matches.isEmpty() || ClientRecipeEvent.ALTAR_RECIPES.size() != 54) return;
                 } else {
                     if (matches.size() != 1) return;
                     var recipe = matches.getFirst().value();
@@ -216,7 +216,7 @@ final class AltarProbe implements SessionProbe.Scenario {
             case "APPEND", "REPLACE" -> true;
             default -> throw new AssertionError("Unexpected tag phase: " + phase);
         };
-        if (ClientRecipeEvent.ALTAR_RECIPES.size() != 49) return false;
+        if (ClientRecipeEvent.ALTAR_RECIPES.size() != 54) return false;
         var camera = ClientRecipeEvent.ALTAR_RECIPES.stream()
                 .filter(h -> h.id().identifier().toString().equals("touhou_little_maid:altar_recipe/camera"))
                 .findFirst().orElseThrow().value().getIngredients();

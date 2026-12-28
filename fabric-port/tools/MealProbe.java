@@ -42,11 +42,12 @@ public final class MealProbe implements ILittleMaid {
 
     public MealProbe() {
         CommandRegistrationCallback.EVENT.register((dispatcher, context, selection) -> {
-            for (String name : new String[]{"start", "finish", "reload"}) {
+            for (String name : new String[]{"start", "progress", "finish", "reload"}) {
                 dispatcher.register(Commands.literal("tlm_meals_" + name).requires(s -> s.getEntity() == null).executes(ctx -> {
                     var level = ctx.getSource().getLevel();
                     try {
                         if (name.equals("start")) start(level);
+                        else if (name.equals("progress")) progress(level);
                         else verify(level, name);
                         System.out.println("TLM_MEALS done=" + name);
                         return 1;
@@ -152,6 +153,7 @@ public final class MealProbe implements ILittleMaid {
                     + " instant=" + meal.canMaidEat(test, instant, MAIN_HAND));
         }
         long now = level.getGameTime();
+        System.out.println("TLM_PROBE meal start time=" + now);
         for (int i = 1; i <= 9; i++) {
             var maid = maid(level, i);
             switch (i) {
@@ -165,8 +167,12 @@ public final class MealProbe implements ILittleMaid {
                     var mat = (BlockEntityPicnicMat) level.getBlockEntity(MAT);
                     mat.setCenterPos(MAT);
                     check(ItemsUtil.insertItemStacked(mat.getHandler(), new ItemStack(Items.COOKED_BEEF, 2), false, null).isEmpty(), "mat");
+                    // The water-breathing test enclosure blocks the line from the spawn to every corner.
                     block.startMaidSit(maid, level.getBlockState(MAT), level, MAT);
-                    check(new MaidHomeMealTask().tryStart(level, maid, now), "picnic");
+                    check(!maid.isPassenger() && mat.getStorageItem(0).getCount() == 2, "ate through the wall");
+                    maid.setPos(MAT.getX() + 0.5, MAT.getY(), MAT.getZ() - 1.5);
+                    block.startMaidSit(maid, level.getBlockState(MAT), level, MAT);
+                    check(maid.isPassenger() && new MaidHomeMealTask().tryStart(level, maid, now), "picnic");
                     maid.stopRiding();
                 }
                 case 3, 4, 8 -> {
@@ -203,6 +209,22 @@ public final class MealProbe implements ILittleMaid {
         }
     }
 
+    private static void progress(ServerLevel level) {
+        var maid = (EntityMaid) level.getEntity(new UUID(0, 4201));
+        check(maid != null, "missing honey drinker");
+        int elapsed = maid.tickCount;
+        int remaining = maid.getUseItemRemainingTicks();
+        check(elapsed >= 0 && elapsed <= 40 && remaining == 40 - elapsed, "honey progress " + elapsed + "/" + remaining);
+        if (elapsed < 40) {
+            check(maid.isUsingItem() && maid.getOffhandItem().is(Items.HONEY_BOTTLE)
+                    && maid.getHideInv().getAmountAsInt(0) == 3, "premature finish " + elapsed);
+        } else {
+            check(!maid.isUsingItem() && ItemStack.matches(maid.getOffhandItem(), marker(1))
+                    && maid.getHideInv().getAmountAsInt(0) == 0, "offhand not restored at 40");
+        }
+        System.out.println("TLM_PROBE honey elapsed=" + elapsed + " remaining=" + remaining + " time=" + level.getGameTime());
+    }
+
     private static void verify(ServerLevel level, String stage) {
         var mat = (BlockEntityPicnicMat) level.getBlockEntity(MAT);
         check(ItemStack.matches(mat.getStorageItem(0), new ItemStack(Items.COOKED_BEEF)), "one serving left");
@@ -212,6 +234,10 @@ public final class MealProbe implements ILittleMaid {
             if (i <= 2) check(!maid.getFavorabilityManager().canAdd((i == 1 ? Type.WORK_MEAL : Type.HOME_MEAL).getTypeName()), "cooldown " + i);
             check(maid.hasEffect(MobEffects.WATER_BREATHING) == (i == 3 || i == 4), "effect " + i);
             if (i == 3 || i == 4) check(maid.isUnderWater(), "submerged " + i);
+            if (i == 1 || maid.isUsingItem()) {
+                System.out.println("TLM_PROBE meal " + stage + " id=" + i + " time=" + level.getGameTime()
+                        + " ticks=" + maid.tickCount + " remain=" + maid.getUseItemRemainingTicks());
+            }
             var inv = maid.getAvailableBackpackInv();
             var items = new java.util.TreeMap<String, Integer>();
             for (int slot = 0; slot < inv.size(); slot++) {

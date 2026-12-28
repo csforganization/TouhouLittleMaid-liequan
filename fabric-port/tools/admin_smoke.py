@@ -2,6 +2,7 @@
 
 import argparse
 import json
+import os
 import re
 import shutil
 from zipfile import ZipFile
@@ -20,6 +21,39 @@ FARM = 'tlm debug set_farm 1'
 STEAL = 'tlm debug steal_edible '
 STICK = 'debug.touhou_little_maid.debug_stick.'
 LOADED = 'Client model=true loads=1 lang=Client audio=true'
+DEFAULT_PACK = 'touhou_little_maid-1.0.0'
+
+
+def check_builtin(directory, artifact, *, client=False, legacy=None):
+    root = directory / 'config/touhoulittlemaid-liequan/packs' / DEFAULT_PACK
+    prefix = f'assets/touhou_little_maid/tlm_custom_pack/{DEFAULT_PACK}/'
+    with ZipFile(artifact) as jar:
+        files = {name.removeprefix(prefix) for name in jar.namelist() if name.startswith(prefix) and not name.endswith('/')}
+        if not client:
+            files = {p for p in files if re.fullmatch(r'assets/[^/]+/(maid_model\.json|settings/[^/]+\.yml)', p)}
+        found = {p.relative_to(root).as_posix() for p in root.rglob('*') if p.is_file()}
+        if legacy:
+            found.remove(legacy.relative_to(root).as_posix())
+            require(legacy.read_bytes() == b'old texture', 'Changed an existing client asset during server upgrade')
+        require(files and files == found, f'Unexpected default pack contents: {sorted(files ^ found)[:5]}')
+        for name in files:
+            require((root / name).read_bytes() == jar.read(prefix + name), 'Default pack mismatch: ' + name)
+    print('PASS built-in pack', 'client' if client else 'dedicated', len(files), 'files, byte for byte')
+    return root
+
+
+def simulate_upgrade(root):
+    # Only change the default pack we just verified in this disposable fixture.
+    unchanged, missing = sorted(root.glob('assets/*/maid_model.json'))[:2]
+    os.utime(unchanged, (1000000000, 1000000000))
+    stamp = unchanged.stat().st_mtime_ns
+    missing.unlink()
+    preset = next(root.glob('assets/*/settings/*.yml'))
+    preset.write_bytes(b' ' * preset.stat().st_size)
+    legacy = root / 'assets/touhou_little_maid/textures/entity/hakurei_reimu.png'
+    legacy.parent.mkdir(parents=True, exist_ok=True)
+    legacy.write_bytes(b'old texture')
+    return unchanged, stamp, legacy
 
 
 def model(domain, name):
@@ -238,6 +272,7 @@ def run():
     failures = []
     with TestClients() as clients:
         with server(work, cp, 'console', port, clients=clients) as game:
+            builtin = check_builtin(game.cwd, artifact)
             console(game, artifact, failures)
             print('Console differences:', failures)
             if not args.server_only:
@@ -245,13 +280,19 @@ def run():
                 game.command('tick sprint 100', 'Sprint completed')
                 game.command('fill 0 79 0 15 79 15 stone', 'Successfully filled')
                 with client_session(work, artifact, port, game, 'ADMIN') as client:
+                    check_builtin(client.cwd, artifact, client=True)
                     reload_as_op(game, client, artifact, failures)
                     owners = debug(game, client, failures)
                 state(game, failures, forward=0, reverse=0)
                 game.command('deop TlmTest', 'Made TlmTest no longer a server operator')
                 print('Command differences:', failures)
-        if not args.server_only:
-            with server(work, cp, 'restart', port, clients=clients) as game:
+        unchanged, stamp, legacy = simulate_upgrade(builtin)
+        with server(work, cp, 'restart', port, clients=clients) as game:
+            check_builtin(game.cwd, artifact, legacy=legacy)
+            require(unchanged.stat().st_mtime_ns == stamp, 'Unmodified server data was rewritten')
+            if args.server_only:
+                check_packs(game, failures, 'Second', debug='false', steal='false', forward=0, reverse=0)
+            else:
                 game.command('tick sprint 100', 'Sprint completed')
                 check_packs(game, failures, 'Third', debug='false', steal='false', forward=0, reverse=0)
                 require((owner(game, FIRST), owner(game, SECOND)) == owners, 'Owner changed across restart')
@@ -259,6 +300,7 @@ def run():
                     request(client, 'TREE user')
                     request(client, RELOAD, r'command\.unknown\.(command|argument)')
                     local(client, 'LOCAL', failures, LOADED)
+        if not args.server_only:
             require(clients.sessions == 2 and len(clients.players) == 1, 'Did not reuse headless JVM')
     require(not failures, str(failures))
     print('PASS: first boot, custom packs and local preset precedence, admin console' +

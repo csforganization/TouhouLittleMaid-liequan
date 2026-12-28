@@ -1,5 +1,6 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task;
 
+import com.github.tartaricacid.touhoulittlemaid.entity.backpack.data.WorkInventory;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.MaidPathFindingBFS;
 import com.github.tartaricacid.touhoulittlemaid.entity.task.meal.MaidMealManager;
@@ -142,6 +143,15 @@ public class MaidBreathAirTask extends Behavior<EntityMaid> {
                 return true;
             }
         }
+        if (WorkInventory.active(maid)) {
+            var food = WorkInventory.extract(maid, backpackInv, MaidBreathAirTask::isBreatheFood, 1, null);
+            if (!food.isEmpty()) {
+                maid.memoryHandItemStack(itemInHand.copy());
+                maid.setItemInHand(eanHand, food);
+                startEatBreatheItem(maid, food, eanHand);
+                return true;
+            }
+        }
         return false;
     }
 
@@ -201,8 +211,12 @@ public class MaidBreathAirTask extends Behavior<EntityMaid> {
 
         NodeEvaluator nodeEvaluator = maid.getNavigationManager().getAirSearchNavigation().getNodeEvaluator();
         var pathFinding = new MaidPathFindingBFS(nodeEvaluator, level, maid, AIR_SEARCH_RANGE, AIR_SEARCH_RANGE);
-        Optional<BlockPos> match = pathFinding.find(blockPos -> this.givesAir(maid, blockPos));
-        pathFinding.finish();
+        Optional<BlockPos> match;
+        try {
+            match = pathFinding.find(blockPos -> this.givesAir(maid, blockPos));
+        } finally {
+            pathFinding.finish();
+        }
 
         // FIXME: BFS 算法找到的目标点在 A* 算法中可能会需要更多步骤才能走到，当超过了寻路长度后可能会被截断导致无法找到路径
         if (match.isPresent() && moveToAir(maid, match.get())) {

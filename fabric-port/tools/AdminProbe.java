@@ -1,5 +1,9 @@
 package dev.liequan.smoke;
 
+import net.minecraft.client.gui.components.events.ContainerEventHandler;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.dialog.MultiButtonDialogScreen;
+import net.minecraft.client.input.MouseButtonInfo;
 import com.github.tartaricacid.touhoulittlemaid.ai.manager.entity.ChatClientInfo;
 import com.github.tartaricacid.touhoulittlemaid.api.event.client.MaidPackLoaderEvent;
 import com.github.tartaricacid.touhoulittlemaid.client.resource.listener.CustomPackReloadListener;
@@ -37,6 +41,13 @@ class AdminProbe implements SessionProbe.Scenario {
         });
     }
 
+    private static void collect(ContainerEventHandler widget, java.util.List<Button> buttons) {
+        for (var child : widget.children()) {
+            if (child instanceof Button button) buttons.add(button);
+            if (child instanceof ContainerEventHandler panel) collect(panel, buttons);
+        }
+    }
+
     void request(String command) {
         if (pending != null) throw new AssertionError("Unfinished: " + pending);
         pending = command;
@@ -57,7 +68,7 @@ class AdminProbe implements SessionProbe.Scenario {
 
     private static void checkTree(CommandNode<?> tlm) {
         if (!tlm.getChildren().stream().map(CommandNode::getName).collect(Collectors.toSet())
-                .equals(Set.of("pack", "power", "maid_num", "debug", "ai_chat", "maid", "backup")) ||
+                .equals(Set.of("pack", "power", "maid_num", "debug", "ai_chat", "maid", "backup", "admin")) ||
                 tlm.getChild("pack").getChild("reload").getCommand() == null ||
                 !tlm.getChild("debug").getChildren().stream().map(CommandNode::getName).collect(Collectors.toSet())
                         .equals(Set.of("enable", "spawn_maid", "set_farm", "steal_edible"))) {
@@ -75,7 +86,23 @@ class AdminProbe implements SessionProbe.Scenario {
 
     @Override
     public void tick(Minecraft mc) {
-        if (pending == null || mc.player == null || mc.level == null || mc.gameMode == null || mc.gui.screen() != null) return;
+        if (pending == null || mc.player == null || mc.level == null || mc.gameMode == null) return;
+        if (pending.startsWith("PANEL ") || pending.startsWith("AWAIT ")) {
+            var screen = mc.gui.screen();
+            if (!(screen instanceof MultiButtonDialogScreen) && !(screen instanceof com.github.tartaricacid.touhoulittlemaid.client.gui.admin.MaidBrowserScreen)) return;
+            var buttons = new java.util.ArrayList<Button>();
+            collect(screen, buttons);
+            var labels = buttons.stream().map(b -> b.getMessage().getString()).toList();
+            String target = pending.substring(6);
+            var selected = buttons.stream().filter(b -> b.visible && b.active && b.getMessage().getString().startsWith(target)).findFirst();
+            if (selected.isEmpty()) return;
+            System.out.println("TLM_PANEL buttons " + labels);
+            if (pending.startsWith("PANEL ")) selected.get().onPress(new MouseButtonInfo(0, 0));
+            System.out.println("TLM_ADMIN done " + pending);
+            pending = null;
+            return;
+        }
+        if (mc.gui.screen() != null) return;
         var player = mc.player;
         if (pending.startsWith("tlm ")) {
             // Vanilla counts commands on this connection even before deop. Pace the whole session.

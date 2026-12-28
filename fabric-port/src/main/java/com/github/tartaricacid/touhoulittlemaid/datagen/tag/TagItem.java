@@ -25,9 +25,12 @@ public class TagItem extends FabricTagsProvider.ItemTagsProvider {
     /**
      * 女仆可种植的种子
      * <p>
-     * 默认已经把所有带有 <code>#forge:villager_plantable_seeds</code> 和 <code>#forge:seeds</code> 标签的物品加入其中了
+     * 默认包括 <code>#minecraft:villager_plantable_seeds</code> 和 <code>#c:seeds</code>。
      */
     public static final TagKey<Item> MAID_PLANTABLE_SEEDS = createTagKey("maid_plantable_seeds");
+    public static final TagKey<Item> MAID_FARM_PRODUCTS = createTagKey("maid_farm_products");
+    public static final TagKey<Item> MAID_DRINKS = createTagKey("maid_drinks");
+    public static final TagKey<Item> MAID_COOKING_INGREDIENTS = createTagKey("maid_cooking_ingredients");
     /**
      * 能够驯服女仆的物品
      * <p>

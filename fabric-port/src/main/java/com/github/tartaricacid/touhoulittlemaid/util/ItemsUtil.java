@@ -248,7 +248,8 @@ public final class ItemsUtil {
      * 获取物品
      */
     public static ItemStack getItemStack(String itemId) {
-        Identifier resourceLocation = Identifier.parse(itemId);
+        Identifier resourceLocation = Identifier.tryParse(itemId);
+        if (resourceLocation == null) return ItemStack.EMPTY;
         Item value = BuiltInRegistries.ITEM.getValue(resourceLocation);
         return new ItemStack(value);
     }

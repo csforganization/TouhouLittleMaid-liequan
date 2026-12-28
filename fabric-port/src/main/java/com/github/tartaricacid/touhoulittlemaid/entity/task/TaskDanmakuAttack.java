@@ -2,7 +2,8 @@ package com.github.tartaricacid.touhoulittlemaid.entity.task;
 
 import com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil;
 import com.github.tartaricacid.touhoulittlemaid.api.task.IRangedAttackTask;
-import com.github.tartaricacid.touhoulittlemaid.config.subconfig.MaidConfig;
+import com.github.tartaricacid.touhoulittlemaid.config.ServerConfig;
+import com.github.tartaricacid.touhoulittlemaid.config.subconfig.MaidGoheiConfig;
 import com.github.tartaricacid.touhoulittlemaid.datagen.EnchantmentKeys;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidAttackStrafingTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidRangedWalkToTarget;
@@ -24,12 +25,10 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.behavior.BehaviorControl;
-import net.minecraft.world.entity.ai.behavior.StartAttacking;
 import net.minecraft.world.entity.ai.behavior.StopAttackingIfTargetInvalid;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.enchantment.Enchantments;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.phys.AABB;
 
 import javax.annotation.Nullable;
@@ -60,7 +59,7 @@ public class TaskDanmakuAttack implements IRangedAttackTask {
 
     @Override
     public List<Pair<Integer, BehaviorControl<? super EntityMaid>>> createBrainTasks(EntityMaid maid) {
-        BehaviorControl<EntityMaid> supplementedTask = StartAttacking.create((level, e) -> hasGohei(e), (level, e) -> IRangedAttackTask.findFirstValidAttackTarget(e));
+        BehaviorControl<EntityMaid> supplementedTask = IRangedAttackTask.startAttacking(e -> hasGohei(e));
         BehaviorControl<EntityMaid> findTargetTask = StopAttackingIfTargetInvalid.create((level, target) -> !hasGohei(maid) || farAway(target, maid));
         BehaviorControl<EntityMaid> moveToTargetTask = MaidRangedWalkToTarget.create(0.6f);
         BehaviorControl<EntityMaid> maidAttackStrafingTask = new MaidAttackStrafingTask();
@@ -77,7 +76,7 @@ public class TaskDanmakuAttack implements IRangedAttackTask {
 
     @Override
     public List<Pair<Integer, BehaviorControl<? super EntityMaid>>> createRideBrainTasks(EntityMaid maid) {
-        BehaviorControl<EntityMaid> supplementedTask = StartAttacking.create((level, e) -> hasGohei(e), (level, e) -> IRangedAttackTask.findFirstValidAttackTarget(e));
+        BehaviorControl<EntityMaid> supplementedTask = IRangedAttackTask.startAttacking(e -> hasGohei(e));
         BehaviorControl<EntityMaid> findTargetTask = StopAttackingIfTargetInvalid.create((level, target) -> !hasGohei(maid) || farAway(target, maid));
         BehaviorControl<EntityMaid> shootTargetTask = new MaidShootTargetTask();
 
@@ -90,7 +89,7 @@ public class TaskDanmakuAttack implements IRangedAttackTask {
 
     @Override
     public boolean canSee(EntityMaid maid, LivingEntity target) {
-        return IRangedAttackTask.targetConditionsTest(maid, target, MaidConfig.DANMAKU_RANGE);
+        return IRangedAttackTask.targetConditionsTest(maid, target, ServerConfig.maidGoheiRange());
     }
 
     @Override
@@ -108,88 +107,88 @@ public class TaskDanmakuAttack implements IRangedAttackTask {
 
     @Override
     public float searchRadius(EntityMaid maid) {
-        return MaidConfig.DANMAKU_RANGE.get();
+        return ServerConfig.maidGoheiRange();
+    }
+
+    private enum Pattern { BASE, SMALL, LARGE }
+
+    private Pattern pattern(EntityMaid shooter, LivingEntity target, List<LivingEntity> nearby) {
+        int small = MaidGoheiConfig.SMALL_AT.get();
+        // 处理服主直接修改 TOML 后两档门槛颠倒的情况。面板提交另有整批校验。
+        int large = Math.max(small + 1, MaidGoheiConfig.LARGE_AT.get());
+        int count = 0;
+        for (var other : nearby) {
+            // 走本任务的可见性判断，保留联动的筛选。内置任务的 forCombat 已检查 canAttack。
+            if (other.getType() != target.getType() || !canSee(shooter, other)) continue;
+            if (++count == large) return Pattern.LARGE;
+        }
+        return count >= small ? Pattern.SMALL : Pattern.BASE;
     }
 
     @Override
     public void performRangedAttack(EntityMaid shooter, LivingEntity target, float distanceFactor) {
-        shooter.getBrain().getMemory(MemoryModuleType.NEAREST_LIVING_ENTITIES).ifPresent(livingEntities -> {
-            ItemStack mainHandItem = shooter.getMainHandItem();
-            if (ItemGohei.isGohei(mainHandItem)) {
-                long entityCount = livingEntities.stream().filter(test -> enemyEntityTest(shooter, target, test)).count();
-                Level level = shooter.level();
-                // 分为三档
-                // 1 自机狙
-                // <=5 60 度扇形
-                // >5 120 度扇形
-                // 弹幕伤害也和好感度挂钩
-                AttributeInstance attackDamage = shooter.getAttribute(Attributes.ATTACK_DAMAGE);
-                float attackValue = 2.0f;
-                if (attackDamage != null) {
-                    attackValue = (float) attackDamage.getBaseValue();
-                }
-                RegistryAccess access = shooter.level.registryAccess();
+        ItemStack weapon = shooter.getMainHandItem();
+        if (!ItemGohei.isGohei(weapon)) return;
+        Pattern pattern = Pattern.BASE;
+        if (MaidGoheiConfig.GROUP_FIRE.get()) {
+            var nearby = shooter.getBrain().getMemory(MemoryModuleType.NEAREST_LIVING_ENTITIES).orElse(null);
+            if (nearby == null) return;
+            pattern = pattern(shooter, target, nearby);
+        }
+        RegistryAccess access = shooter.level().registryAccess();
+        boolean enchanted = weapon.isEnchanted();
+        int extra = enchanted && pattern == Pattern.BASE && getEnchantmentLevel(access, Enchantments.MULTISHOT, weapon) > 0
+                ? MaidGoheiConfig.MULTISHOT.get() : 0;
+        int count = switch (pattern) {
+            case BASE -> MaidGoheiConfig.baseCount(MaidGoheiConfig.BULLETS.get(), extra);
+            case SMALL -> MaidGoheiConfig.SMALL_BULLETS.get();
+            case LARGE -> MaidGoheiConfig.LARGE_BULLETS.get();
+        };
+        // 更改发数不会误切弹型。将大群改为 3 发也不会套用多重射击的伤害或散布。
+        float damage = ServerConfig.MAID_GOHEI_DAMAGE.get().floatValue();
+        if (damage < 0) {
+            AttributeInstance attack = shooter.getAttribute(Attributes.ATTACK_DAMAGE);
+            float attackValue = attack == null ? 2.0f : (float) attack.getBaseValue();
+            float bonus = pattern == Pattern.LARGE ? 1.5f : pattern == Pattern.SMALL || extra > 0 ? 1.2f : 1.0f;
+            damage = attackValue * (distanceFactor + bonus);
+        }
+        float scale = extra > 0 ? MaidGoheiConfig.MULTISHOT_DAMAGE.get().floatValue() : 1;
+        int speedy = enchanted ? getEnchantmentLevel(access, EnchantmentKeys.SPEEDY, weapon) : 0;
+        boolean ender = enchanted && MaidGoheiConfig.ENDERS_ENDER.get()
+                && getEnchantmentLevel(access, EnchantmentKeys.ENDERS_ENDER, weapon) > 0;
+        float distance = shooter.distanceTo(target);
+        float speed = 0.3f * (distanceFactor + 1);
+        if (speedy > 0) speed *= speedy * MaidGoheiConfig.SPEEDY.get().floatValue() + 1;
+        speed = (speed + Mth.clamp(distance / 40f - 0.4f, 0, 2.4f)) * MaidGoheiConfig.SPEED.get().floatValue();
+        float inaccuracy = (1 - Mth.clamp(distance / 100f, 0, 0.8f)) * MaidGoheiConfig.INACCURACY.get().floatValue();
 
-                int impedingLevel = getEnchantmentLevel(access, EnchantmentKeys.IMPEDING, mainHandItem);
-                int speedyLevel = getEnchantmentLevel(access, EnchantmentKeys.SPEEDY, mainHandItem);
-                int multiShotLevel = getEnchantmentLevel(access, Enchantments.MULTISHOT, mainHandItem);
-                int endersEnderLevel = getEnchantmentLevel(access, EnchantmentKeys.ENDERS_ENDER, mainHandItem);
-                float speed = (0.3f * (distanceFactor + 1)) * (speedyLevel + 1);
-                boolean hurtEnderman = endersEnderLevel > 0;
-
-                // 依据距离调整弹幕速度和不准确度
-                float distance = shooter.distanceTo(target);
-                speed = speed + Mth.clamp(distance / 40f - 0.4f, 0, 2.4f);
-                float inaccuracy = 1 - Mth.clamp(distance / 100f, 0, 0.8f);
-
-                if (entityCount <= 1) {
-                    if (multiShotLevel > 0) {
-                        DanmakuShoot.create().setWorld(level).setThrower(shooter)
-                                .setTarget(target).setRandomColor().setRandomType()
-                                .setDamage(attackValue * (distanceFactor + 1.2f)).setGravity(0)
-                                .setVelocity(speed).setHurtEnderman(hurtEnderman)
-                                .setInaccuracy(inaccuracy).setFanNum(3).setYawTotal(Math.PI / 12)
-                                .setImpedingLevel(impedingLevel)
-                                .fanShapedShot();
-                    } else {
-                        DanmakuShoot.create().setWorld(level).setThrower(shooter)
-                                .setTarget(target).setRandomColor().setRandomType()
-                                .setDamage(attackValue * (distanceFactor + 1)).setGravity(0)
-                                .setVelocity(speed).setHurtEnderman(hurtEnderman)
-                                .setInaccuracy(inaccuracy / 5).setImpedingLevel(impedingLevel)
-                                .aimedShot();
-                    }
-                } else if (entityCount <= 5) {
-                    DanmakuShoot.create().setWorld(level).setThrower(shooter)
-                            .setTarget(target).setRandomColor().setRandomType()
-                            .setDamage(attackValue * (distanceFactor + 1.2f)).setGravity(0)
-                            .setVelocity(speed).setHurtEnderman(hurtEnderman)
-                            .setInaccuracy(inaccuracy / 5).setFanNum(8).setYawTotal(Math.PI / 3)
-                            .setImpedingLevel(impedingLevel)
-                            .fanShapedShot();
-                } else {
-                    DanmakuShoot.create().setWorld(level).setThrower(shooter)
-                            .setTarget(target).setRandomColor().setRandomType()
-                            .setDamage(attackValue * (distanceFactor + 1.5f)).setGravity(0)
-                            .setVelocity(speed).setHurtEnderman(hurtEnderman)
-                            .setInaccuracy(inaccuracy / 5).setFanNum(32).setYawTotal(2 * Math.PI / 3)
-                            .setImpedingLevel(impedingLevel)
-                            .fanShapedShot();
-                }
-                mainHandItem.hurtAndBreak(1, shooter, EquipmentSlot.MAINHAND);
-            }
-        });
+        var shot = DanmakuShoot.create().setWorld(shooter.level()).setThrower(shooter)
+                .setTarget(target).setRandomColor().setRandomType()
+                .setDamage(damage * scale).setMagicDamage(ServerConfig.MAID_GOHEI_MAGIC_DAMAGE.get().floatValue() * scale)
+                .setGravity(0).setVelocity(speed).setHurtEnderman(ender)
+                .setInaccuracy(extra > 0 ? inaccuracy : inaccuracy / 5).setLifetime(MaidGoheiConfig.LIFETIME.get());
+        int impeding = enchanted ? getEnchantmentLevel(access, EnchantmentKeys.IMPEDING, weapon) : 0;
+        if (impeding > 0) {
+            int duration = MaidGoheiConfig.slowTicks(impeding, MaidGoheiConfig.IMPEDING_BASE.get(), MaidGoheiConfig.IMPEDING_TICKS.get());
+            int slow = MaidGoheiConfig.slowLevel(impeding, MaidGoheiConfig.IMPEDING_LEVEL.get());
+            shot.setImpeding(slow - 1, duration);
+        }
+        if (count == 1) {
+            shot.aimedShot();
+        } else {
+            double angle = switch (pattern) {
+                case BASE -> MaidGoheiConfig.SINGLE_ANGLE.get();
+                case SMALL -> MaidGoheiConfig.SMALL_ANGLE.get();
+                case LARGE -> MaidGoheiConfig.LARGE_ANGLE.get();
+            };
+            shot.setFanNum(count).setYawTotal(Math.toRadians(angle)).fanShapedShot();
+        }
+        weapon.hurtAndBreak(1, shooter, EquipmentSlot.MAINHAND);
     }
 
     @Override
     public boolean isWeapon(EntityMaid maid, ItemStack stack) {
         return ItemGohei.isGohei(stack);
-    }
-
-    private boolean enemyEntityTest(EntityMaid shooter, LivingEntity target, LivingEntity test) {
-        boolean canAttack = shooter.canAttack(test);
-        boolean sameType = target.getType().equals(test.getType());
-        return canAttack && sameType && shooter.canSee(test);
     }
 
     @Override

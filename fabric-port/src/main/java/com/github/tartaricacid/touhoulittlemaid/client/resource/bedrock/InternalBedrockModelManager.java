@@ -8,7 +8,7 @@ import net.minecraft.resources.Identifier;
 import javax.annotation.Nullable;
 
 public class InternalBedrockModelManager {
-    public static @Nullable InternalBedrockModelManager INSTANCE = null;
+    public static volatile @Nullable InternalBedrockModelManager INSTANCE = null;
 
     private final InternalBedrockModelSet<SimpleBedrockModel<?>> modelSet = new InternalBedrockModelSet<>();
     private final InternalBedrockModelSet<SimpleBedrockEntityModel<? extends EntityRenderState>> entityModelSet = new InternalBedrockModelSet<>();

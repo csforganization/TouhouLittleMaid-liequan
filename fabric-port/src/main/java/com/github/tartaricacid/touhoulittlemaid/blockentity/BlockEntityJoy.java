@@ -1,6 +1,7 @@
 package com.github.tartaricacid.touhoulittlemaid.blockentity;
 
 import com.github.tartaricacid.touhoulittlemaid.entity.item.EntitySit;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacyRecord;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.server.level.ServerLevel;
@@ -30,7 +31,10 @@ public abstract class BlockEntityJoy extends BlockEntityBase {
     @Override
     public void loadAdditional(ValueInput input) {
         super.loadAdditional(input);
-        this.sitId = input.read(SIT_ID, UUIDUtil.CODEC).orElse(Util.NIL_UUID);
+        var raw = LegacyRecord.source(input);
+        var id = raw == null ? input.read(SIT_ID, UUIDUtil.CODEC).orElse(null) : LegacyRecord.uuid(raw, SIT_ID);
+        if (id == null && raw != null && raw.contains(SIT_ID)) holdFields(raw, SIT_ID);
+        this.sitId = id == null ? Util.NIL_UUID : id;
     }
 
     @Override

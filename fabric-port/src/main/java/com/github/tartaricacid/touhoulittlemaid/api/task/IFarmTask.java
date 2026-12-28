@@ -12,8 +12,10 @@ import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.ai.behavior.BehaviorControl;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.List;
+import java.util.function.Predicate;
 
 public interface IFarmTask extends IMaidTask {
     /**
@@ -33,6 +35,11 @@ public interface IFarmTask extends IMaidTask {
      * @return 是否可以收获
      */
     boolean canHarvest(EntityMaid maid, BlockPos cropPos, BlockState cropState);
+
+    /** 需要借用工具的收割在动手前先装备一件。没指定或没有合适工具时，仍由原收割逻辑决定能否徒手完成。 */
+    default @Nullable Predicate<ItemStack> harvestTool(EntityMaid maid, BlockState cropState) {
+        return null;
+    }
 
     /**
      * 对应的收获行为
@@ -103,7 +110,7 @@ public interface IFarmTask extends IMaidTask {
     @Override
     default List<Pair<Integer, BehaviorControl<? super EntityMaid>>> createBrainTasks(EntityMaid maid) {
         MaidFarmMoveTask maidFarmMoveTask = new MaidFarmMoveTask(this, 0.6f);
-        MaidFarmPlantTask maidFarmPlantTask = new MaidFarmPlantTask(this);
+        MaidFarmPlantTask maidFarmPlantTask = new MaidFarmPlantTask(this, maidFarmMoveTask);
         return Lists.newArrayList(Pair.of(5, maidFarmMoveTask), Pair.of(6, maidFarmPlantTask));
     }
 }

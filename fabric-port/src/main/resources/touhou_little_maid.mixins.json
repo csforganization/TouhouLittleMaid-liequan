@@ -34,9 +34,11 @@
     "client.GizmoFeatureRendererMixin",
     "client.GizmoFeatureRendererMixin$GlyphVisitorMixin",
     "client.InventoryScreenMixin",
+    "client.ItemTagDecoderMixin",
     "client.LanguageMixin",
     "client.LevelExtractorMixin",
     "client.LevelRendererMixin",
+    "client.PendingTagAccessor",
     "client.HumanoidModelMixin",
     "client.LivingEntityRendererMixin"
   ],

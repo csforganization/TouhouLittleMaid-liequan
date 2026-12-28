@@ -16,6 +16,24 @@ public abstract class StackCopySlot extends Slot {
 
     @Nullable
     private ItemStack cachedReturnedStack = null;
+    private boolean handlingClick;
+
+    // 原版会先后为交互、教程和物品回调读取同一槽位。收纳袋、Quick Shulker 会就地
+    // 修改第一次读出的栈，随后由 setChanged 写回。只在本次点击内共享这个可变副本。
+    public final void withClickStack(Runnable click) {
+        if (handlingClick) {
+            click.run();
+            return;
+        }
+        cachedReturnedStack = null;
+        handlingClick = true;
+        try {
+            click.run();
+        } finally {
+            handlingClick = false;
+            cachedReturnedStack = null;
+        }
+    }
 
     /**
      * @param slot The slot in the underlying container, whatever it may be; zero if not applicable.
@@ -40,6 +58,7 @@ public abstract class StackCopySlot extends Slot {
 
     @Override
     public ItemStack getItem() {
+        if (handlingClick && cachedReturnedStack != null) return cachedReturnedStack;
         return cachedReturnedStack = getStackCopy();
     }
 

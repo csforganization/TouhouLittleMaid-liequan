@@ -36,7 +36,7 @@ import java.util.UUID;
 /** Server-only fixture. Query the active data pack and the same selection helpers as EnchantmentMenu. */
 public final class GoheiProbe implements DedicatedServerModInitializer {
     private static final Set<String> GOHEI = Set.of("touhou_little_maid:impeding", "touhou_little_maid:speedy",
-            "touhou_little_maid:enders_ender", "minecraft:quick_charge", "minecraft:multishot", "minecraft:unbreaking");
+            "touhou_little_maid:enders_ender", "touhou_little_maid:trajectory_correction", "minecraft:quick_charge", "minecraft:multishot", "minecraft:unbreaking");
 
     @Override
     public void onInitializeServer() {
@@ -95,7 +95,7 @@ public final class GoheiProbe implements DedicatedServerModInitializer {
         boolean gohei = item != Items.CROSSBOW;
         var costs = new ArrayList<Integer>();
         for (ResourceKey<Enchantment> key : List.of(EnchantmentKeys.IMPEDING, EnchantmentKeys.SPEEDY,
-                EnchantmentKeys.ENDERS_ENDER, Enchantments.QUICK_CHARGE, Enchantments.MULTISHOT,
+                EnchantmentKeys.ENDERS_ENDER, EnchantmentKeys.TRAJECTORY_CORRECTION, Enchantments.QUICK_CHARGE, Enchantments.MULTISHOT,
                 Enchantments.PIERCING, Enchantments.MENDING, Enchantments.SHARPNESS)) {
             var holder = registry.getOrThrow(key);
             var menu = new AnvilMenu(0, player.getInventory());
@@ -108,7 +108,7 @@ public final class GoheiProbe implements DedicatedServerModInitializer {
             costs.add(output.isEmpty() ? 0 : menu.getCost());
         }
         System.out.println("TLM_ANVIL " + BuiltInRegistries.ITEM.getKey(item) + " level1BookCosts=" + costs);
-        return (gohei ? costs.equals(List.of(1, 2, 4, 1, 2, 0, 2, 0)) : costs.equals(List.of(0, 0, 0, 1, 2, 1, 2, 0)))
+        return (gohei ? costs.equals(List.of(1, 2, 4, 2, 1, 2, 0, 2, 0)) : costs.equals(List.of(0, 0, 0, 0, 1, 2, 1, 2, 0)))
                 && registry.getOrThrow(EnchantmentKeys.IMPEDING).value().getAnvilCost() == 2
                 && registry.getOrThrow(EnchantmentKeys.SPEEDY).value().getAnvilCost() == 4
                 && registry.getOrThrow(EnchantmentKeys.ENDERS_ENDER).value().getAnvilCost() == 8;

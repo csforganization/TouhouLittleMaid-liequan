@@ -56,11 +56,14 @@ public final class TankBackpackContainer extends UtilityStorageContainer {
             if (!MaidItemManager.canInsertItem(stack)) {
                 return false;
             }
-            var storage = ContainerItemContext.withConstant(stack).find(FluidStorage.ITEM);
-            if (storage == null) {
+            try {
+                var storage = ContainerItemContext.withConstant(stack).find(FluidStorage.ITEM);
+                if (storage == null) return false;
+                return getContainerSlot() == 0 ? !stack.is(Items.BUCKET) && storage.supportsExtraction() : storage.supportsInsertion();
+            } catch (RuntimeException | LinkageError unavailable) {
+                // 容器能力由物品所属模组提供。查询失败时保持鼠标上的物品，不能让菜单失效。
                 return false;
             }
-            return getContainerSlot() == 0 ? !stack.is(Items.BUCKET) && storage.supportsExtraction() : storage.supportsInsertion();
         }
 
         @Override

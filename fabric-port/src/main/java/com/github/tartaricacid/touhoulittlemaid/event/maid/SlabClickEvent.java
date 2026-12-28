@@ -4,6 +4,7 @@ import com.github.tartaricacid.touhoulittlemaid.api.event.InteractMaidEvent;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.init.InitItems;
 import com.github.tartaricacid.touhoulittlemaid.util.MaidItemStorageHelper;
+import net.minecraft.network.chat.Component;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.player.Player;
@@ -20,9 +21,12 @@ public final class SlabClickEvent {
             return;
         }
         event.setCanceled(true);
-        if (!maid.level.isClientSide() && maid.isAlive() && !player.getCooldowns().isOnCooldown(stack)) {
+        if (!maid.level.isClientSide() && !maid.legacyBlocked() && maid.isAlive() && !player.getCooldowns().isOnCooldown(stack)) {
             ItemStack output = InitItems.SMART_SLAB_HAS_MAID.getDefaultInstance();
-            MaidItemStorageHelper.saveMaid(output, maid, Consumers.nop());
+            if (!MaidItemStorageHelper.trySaveMaid(output, maid, Consumers.nop())) {
+                player.sendSystemMessage(Component.translatable("message.touhou_little_maid.maid.store_failed"));
+                return;
+            }
 
             maid.playSound(SoundEvents.PLAYER_SPLASH, 1.0F, maid.level.getRandom().nextFloat() * 0.1F + 0.9F);
             maid.spawnExplosionParticle();

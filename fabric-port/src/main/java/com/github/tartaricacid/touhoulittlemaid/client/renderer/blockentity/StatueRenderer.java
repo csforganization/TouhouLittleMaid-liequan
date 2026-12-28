@@ -1,16 +1,12 @@
 package com.github.tartaricacid.touhoulittlemaid.client.renderer.blockentity;
 
-import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
 import com.github.tartaricacid.touhoulittlemaid.api.client.render.MaidRenderState;
 import com.github.tartaricacid.touhoulittlemaid.blockentity.BlockEntityStatue;
-import com.github.tartaricacid.touhoulittlemaid.client.model.bedrock.SimpleBedrockModel;
 import com.github.tartaricacid.touhoulittlemaid.client.renderer.blockentity.state.StatueRenderState;
-import com.github.tartaricacid.touhoulittlemaid.client.resource.bedrock.InternalBedrockModelRegistry;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.init.InitEntities;
 import com.github.tartaricacid.touhoulittlemaid.util.EntityCacheUtil;
-import com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil;
-import com.github.tartaricacid.touhoulittlemaid.util.migrate.EntityTypeUtil;
+import com.github.tartaricacid.touhoulittlemaid.client.renderer.LegacyPreview;
 import com.mojang.blaze3d.vertex.PoseStack;
 import com.mojang.math.Axis;
 import net.minecraft.client.renderer.SubmitNodeCollector;
@@ -18,13 +14,10 @@ import net.minecraft.client.renderer.blockentity.BlockEntityRenderer;
 import net.minecraft.client.renderer.blockentity.BlockEntityRendererProvider;
 import net.minecraft.client.renderer.entity.EntityRenderDispatcher;
 import net.minecraft.client.renderer.feature.ModelFeatureRenderer;
-import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.texture.OverlayTexture;
 import net.minecraft.core.RegistryAccess;
 import net.minecraft.nbt.CompoundTag;
-import net.minecraft.resources.Identifier;
-import net.minecraft.util.Unit;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntitySpawnReason;
 import net.minecraft.world.entity.EntityType;
@@ -35,22 +28,16 @@ import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.phys.Vec3;
 import org.jspecify.annotations.Nullable;
 
-import java.util.Optional;
 import java.util.concurrent.ExecutionException;
 
-import static com.github.tartaricacid.touhoulittlemaid.client.resource.bedrock.InternalBedrockModelRegistry.STATUE_BASE;
 import static com.github.tartaricacid.touhoulittlemaid.util.EntityCacheUtil.clearMaidDataResidue;
 import static net.minecraft.util.ProblemReporter.DISCARDING;
 
 public class StatueRenderer implements BlockEntityRenderer<BlockEntityStatue, StatueRenderState> {
-    private static final Identifier TEXTURE = IdentifierUtil.modLoc("textures/bedrock/block/statue_base.png");
-
     private final EntityRenderDispatcher dispatcher;
-    private final SimpleBedrockModel<Unit> baseModel;
 
     public StatueRenderer(BlockEntityRendererProvider.Context context) {
         this.dispatcher = context.entityRenderer();
-        this.baseModel = InternalBedrockModelRegistry.getModel(STATUE_BASE);
     }
 
     @Override
@@ -77,15 +64,12 @@ public class StatueRenderer implements BlockEntityRenderer<BlockEntityStatue, St
         if (world == null) {
             return;
         }
-        Optional<String> id = state.extraMaidData.getString("id");
-        if (id.isEmpty()) {
-            return;
-        }
-        EntityTypeUtil.byString(id.get()).ifPresent(type -> {
+        LegacyPreview.type(state.extraMaidData, world).ifPresent(type -> {
             try {
                 extractEntityRenderState(te, state, state.extraMaidData, world, type, partialTick);
-            } catch (ExecutionException e) {
-                TouhouLittleMaid.LOGGER.error("Failed to extract statue entity render state", e);
+            } catch (ExecutionException | RuntimeException | LinkageError | StackOverflowError failure) {
+                state.entityRenderState = null;
+                LegacyPreview.failed(state.extraMaidData, type, te.getBlockPos(), failure);
             }
         });
     }
@@ -124,13 +108,12 @@ public class StatueRenderer implements BlockEntityRenderer<BlockEntityStatue, St
 
         // 渲染底座模型
         poseStack.pushPose();
-        setBaseTranslateAndPose(state, poseStack);
-        poseStack.mulPose(Axis.ZN.rotationDegrees(180));
-        collector.submitModel(
-                this.baseModel, Unit.INSTANCE, poseStack, RenderTypes.entityCutout(TEXTURE),
-                state.lightCoords, OverlayTexture.NO_OVERLAY, 0, state.breakProgress
-        );
-        poseStack.popPose();
+        try {
+            translateBase(state, poseStack);
+            StatueBaseRenderer.submit(poseStack, collector, state.size, state.lightCoords, OverlayTexture.NO_OVERLAY, 0, state.breakProgress);
+        } finally {
+            poseStack.popPose();
+        }
 
         // 渲染实体预览
         if (state.entityRenderState != null) {
@@ -172,7 +155,7 @@ public class StatueRenderer implements BlockEntityRenderer<BlockEntityStatue, St
         poseStack.popPose();
     }
 
-    private void setBaseTranslateAndPose(StatueRenderState state, PoseStack poseStack) {
+    private void translateBase(StatueRenderState state, PoseStack poseStack) {
         float size = state.size;
         float offset = 0;
         if (state.statueSize == BlockEntityStatue.Size.MIDDLE) {
@@ -197,8 +180,6 @@ public class StatueRenderer implements BlockEntityRenderer<BlockEntityStatue, St
             default:
                 poseStack.translate(0, 0, 0);
         }
-        poseStack.scale(size, size, size);
-        poseStack.translate(0.5 / size, 1.5, 0.5 / size);
     }
 
     @Override

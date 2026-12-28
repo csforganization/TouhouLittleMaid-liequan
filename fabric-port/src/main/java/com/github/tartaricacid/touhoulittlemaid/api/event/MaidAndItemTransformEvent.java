@@ -6,6 +6,8 @@ import net.fabricmc.fabric.api.event.EventFactory;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.item.ItemStack;
 
+import java.util.function.BiConsumer;
+
 /**
  * 当把女仆转成物品或从物品转成女仆时触发的事件。
  * <p>
@@ -40,6 +42,27 @@ public abstract class MaidAndItemTransformEvent {
             callback.onToMaid(event);
         }
     });
+
+    /** 只在召回通过代次与归属校验，或照片、魂符、神龛胶片成功放出后触发。 */
+    public interface CarrierCallback {
+        void accept(EntityMaid maid, ItemStack carrier);
+    }
+
+    public static final Event<CarrierCallback> AFTER_RECALL = carrierEvent();
+    public static final Event<CarrierCallback> AFTER_RELEASE = carrierEvent();
+
+    private static Event<CarrierCallback> carrierEvent() {
+        return EventFactory.createArrayBacked(CarrierCallback.class, callbacks -> (maid, carrier) -> {
+            for (var callback : callbacks) callback.accept(maid, carrier);
+        });
+    }
+
+    /** 可选外观模组可以延迟绑定，避免要求女仆模组成为硬依赖。 */
+    public static void registerCarrierCallbacks(BiConsumer<EntityMaid, ItemStack> recall,
+                                                BiConsumer<EntityMaid, ItemStack> release) {
+        AFTER_RECALL.register(recall::accept);
+        AFTER_RELEASE.register(release::accept);
+    }
 
     public interface ToItemCallback {
         void onToItem(ToItem event);

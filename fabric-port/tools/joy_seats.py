@@ -43,6 +43,8 @@ def run():
             spawn(game, x, 3)
         tick(game, 180)
         ids = {(x, 3): occupant(game, x, 3) for x in FURNITURE}
+        # Exercise the dense-chunk palette filter and a newly added candidate after the first lookup.
+        game.command('fill 0 78 0 15 78 15 barrel', 'Successfully filled')
         game.command('clone 3 80 3 13 80 3 3 80 10 masked', 'Successfully cloned 3 block')
         for x in FURNITURE:
             spawn(game, x, 10)

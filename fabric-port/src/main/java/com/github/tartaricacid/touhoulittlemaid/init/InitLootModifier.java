@@ -4,6 +4,7 @@ import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
 import com.github.tartaricacid.touhoulittlemaid.datagen.LootTableGenerator;
 import com.github.tartaricacid.touhoulittlemaid.loot.RandomBoardStateFunction;
 import com.github.tartaricacid.touhoulittlemaid.loot.SetInitMaidOwnerFunction;
+import com.github.tartaricacid.touhoulittlemaid.loot.SetTankCountFunction;
 import com.mojang.serialization.MapCodec;
 import net.fabricmc.fabric.api.loot.v3.LootTableEvents;
 import net.minecraft.core.Registry;
@@ -18,6 +19,8 @@ import net.minecraft.world.level.storage.loot.predicates.LootItemCondition;
 public class InitLootModifier {
     public static final MapCodec<? extends LootItemConditionalFunction> SET_INIT_MAID_OWNER_FUNCTION =
             registerFunction("set_init_maid_owner", SetInitMaidOwnerFunction.CODEC);
+    public static final MapCodec<? extends LootItemConditionalFunction> SET_TANK_COUNT_FUNCTION =
+            registerFunction("set_tank_count", SetTankCountFunction.CODEC);
     public static final MapCodec<? extends LootItemConditionalFunction> BOARD_STATE_RANDOMLY =
             registerFunction("board_state_randomly", RandomBoardStateFunction.CODEC);
 

@@ -2,7 +2,15 @@ classTweaker v2 official
 
 extendable method net/minecraft/world/entity/LivingEntity handleOnClimbable (Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;
 
+# Rebuild shulker contents from immutable slot templates, retaining untouched entries.
+accessible method net/minecraft/world/item/component/ItemContainerContents <init> (Ljava/util/List;)V
+
+# Read only already-loaded cauldron POIs. No ticket acquisition, chunk load or disk access.
+accessible method net/minecraft/world/level/chunk/storage/SectionStorage get (J)Ljava/util/Optional;
+accessible field net/minecraft/world/entity/ai/village/poi/PoiSection byType Ljava/util/Map;
+
 accessible field net/minecraft/world/item/crafting/Ingredient values Lnet/minecraft/core/HolderSet;
+accessible field net/minecraft/world/item/crafting/RecipeManager recipes Lnet/minecraft/world/item/crafting/RecipeMap;
 accessible field net/minecraft/world/item/CreativeModeTabs CACHED_PARAMETERS Lnet/minecraft/world/item/CreativeModeTab$ItemDisplayParameters;
 
 accessible field net/minecraft/world/level/levelgen/structure/templatesystem/StructureTemplate palettes Ljava/util/List;# palettes
@@ -10,6 +18,8 @@ accessible method net/minecraft/world/entity/LivingEntity breakItem (Lnet/minecr
 accessible field net/minecraft/client/Minecraft fps I # fps
 accessible method net/minecraft/world/level/biome/Biome getTemperature (Lnet/minecraft/core/BlockPos;I)F # getTemperature
 extendable method net/minecraft/world/entity/ai/behavior/GateBehavior tryStart (Lnet/minecraft/server/level/ServerLevel;Lnet/minecraft/world/entity/LivingEntity;J)Z # tryStart
+accessible field net/minecraft/world/entity/ai/behavior/GateBehavior behaviors Lnet/minecraft/world/entity/ai/behavior/ShufflingList;
+accessible field net/minecraft/world/entity/ai/behavior/ShufflingList entries Ljava/util/List;
 accessible field net/minecraft/world/entity/Entity level Lnet/minecraft/world/level/Level; # level
 accessible field net/minecraft/world/entity/Entity levelCallback Lnet/minecraft/world/level/entity/EntityInLevelCallback;
 accessible field net/minecraft/server/level/ServerLevel entityManager Lnet/minecraft/world/level/entity/PersistentEntitySectionManager;
@@ -23,6 +33,9 @@ accessible field net/minecraft/world/entity/ai/Brain lastScheduleUpdate J # last
 
 accessible method net/minecraft/world/entity/SpawnPlacements register (Lnet/minecraft/world/entity/EntityType;Lnet/minecraft/world/entity/SpawnPlacementType;Lnet/minecraft/world/level/levelgen/Heightmap$Types;Lnet/minecraft/world/entity/SpawnPlacements$SpawnPredicate;)V # register
 extendable method net/minecraft/world/entity/Entity getGravity ()D # getGravity
+accessible class net/minecraft/world/entity/Entity$Movement
+extendable method net/minecraft/world/entity/Entity checkInsideBlocks (Ljava/util/List;Lnet/minecraft/world/entity/InsideBlockEffectApplier$StepBasedCollector;)V
+extendable method net/minecraft/world/entity/Entity collide (Lnet/minecraft/world/phys/Vec3;)Lnet/minecraft/world/phys/Vec3;
 extendable method net/minecraft/world/entity/Entity getEyeHeight (Lnet/minecraft/world/entity/Pose;)F # getEyeHeight
 
 accessible field com/mojang/blaze3d/platform/NativeImage pixels J # pixels

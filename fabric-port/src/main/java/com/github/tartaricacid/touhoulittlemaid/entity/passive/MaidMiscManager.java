@@ -1,5 +1,6 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.passive;
 
+import com.github.tartaricacid.touhoulittlemaid.admin.MaidArchive;
 import com.github.tartaricacid.touhoulittlemaid.advancements.maid.TriggerType;
 import com.github.tartaricacid.touhoulittlemaid.api.event.InteractMaidEvent;
 import com.github.tartaricacid.touhoulittlemaid.api.event.MaidTamedEvent;
@@ -93,6 +94,8 @@ public class MaidMiscManager {
             player.setAttached(MAID_NUM, new MaidNumAttachment(cap.get() + 1));
         }
         maid.tame(player);
+        // 主人转换后旧主人不能再经目录访问，新主人也不必等到下次周期备份。
+        if (maid.isAddedToLevel()) MaidArchive.get(serverPlayer.level()).track(maid, false);
         maid.getRawNavigation().stop();
         maid.setTarget(null);
         maid.getBrain().eraseMemory(MemoryModuleType.ATTACK_TARGET);

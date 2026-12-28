@@ -7,10 +7,13 @@ import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.entity.projectile.DanmakuShoot;
 import com.github.tartaricacid.touhoulittlemaid.init.InitPoi;
 import com.github.tartaricacid.touhoulittlemaid.init.InitSounds;
+import com.github.tartaricacid.touhoulittlemaid.migration.HeldFields;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacyRecord;
 import com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil;
 import com.mojang.serialization.Codec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.EntityDataSerializers;
@@ -57,6 +60,8 @@ public class EntityFairy extends Monster implements RangedAttackMob, IHasPowerPo
     public static final String RICK = "rick";
     private static final String FAIRY_TYPE_TAG_NAME = "FairyType";
     private static final String BABY_TAG_NAME = "IsBaby";
+    private static final int TYPE_COUNT = FairyType.values().length;
+    private @Nullable CompoundTag held;
 
     private static final EntityDataAccessor<Integer> DATA_FAIRY_TYPE = SynchedEntityData.defineId(EntityFairy.class, EntityDataSerializers.INT);
     private static final EntityDataAccessor<Boolean> DATA_BABY_ID = SynchedEntityData.defineId(EntityFairy.class, EntityDataSerializers.BOOLEAN);
@@ -177,7 +182,7 @@ public class EntityFairy extends Monster implements RangedAttackMob, IHasPowerPo
     @Override
     public SpawnGroupData finalizeSpawn(ServerLevelAccessor worldIn, DifficultyInstance difficultyIn, EntitySpawnReason reason,
                                         @Nullable SpawnGroupData spawnDataIn) {
-        this.setFairyTypeOrdinal(random.nextInt(FairyType.values().length));
+        this.setFairyTypeOrdinal(random.nextInt(TYPE_COUNT));
         // 有 5% 概率生成 Rick-rolling 彩蛋
         if (random.nextInt(20) == 0) {
             this.setCustomName(Component.literal(RICK));
@@ -195,13 +200,27 @@ public class EntityFairy extends Monster implements RangedAttackMob, IHasPowerPo
         super.addAdditionalSaveData(output);
         output.store(FAIRY_TYPE_TAG_NAME, Codec.INT, getFairyTypeOrdinal());
         output.store(BABY_TAG_NAME, Codec.BOOL, this.isBaby());
+        HeldFields.saveEntity(output, held);
     }
 
     @Override
     public void readAdditionalSaveData(ValueInput input) {
         super.readAdditionalSaveData(input);
-        input.read(FAIRY_TYPE_TAG_NAME, Codec.INT).ifPresent(this::setFairyTypeOrdinal);
-        input.read(BABY_TAG_NAME, Codec.BOOL).ifPresent(this::setBaby);
+        var raw = LegacyRecord.source(input);
+        held = HeldFields.read(raw, HeldFields.ENTITY);
+        int type = input.getIntOr(FAIRY_TYPE_TAG_NAME, FairyType.BLACK.ordinal());
+        boolean baby = input.getBooleanOr(BABY_TAG_NAME, false);
+        if (raw != null && raw.contains(FAIRY_TYPE_TAG_NAME)
+                && !LegacyRecord.integer(raw.get(FAIRY_TYPE_TAG_NAME), 0, TYPE_COUNT - 1)) {
+            held = HeldFields.keep(held, raw, FAIRY_TYPE_TAG_NAME);
+            type = FairyType.BLACK.ordinal();
+        }
+        if (raw != null && raw.contains(BABY_TAG_NAME) && !LegacyRecord.integer(raw.get(BABY_TAG_NAME), 0, 1)) {
+            held = HeldFields.keep(held, raw, BABY_TAG_NAME);
+            baby = false;
+        }
+        setFairyTypeOrdinal(type);
+        setBaby(baby);
     }
 
     public int getFairyTypeOrdinal() {

@@ -79,7 +79,7 @@ def run():
                         observe(game, owner, guest, 'board_games')
                         require(binding(owner) == binding(guest) == CLOSED, 'Stale menu at login')
         require(len(clients.players) == 2 and clients.sessions == 4, 'Unexpected client restarts')
-    print('PASS: 21 visible tasks, next/previous, wheel, page boundaries, two trackers and restart')
+    print('PASS: 23 visible tasks, next/previous, wheel, page boundaries, two trackers and restart')
 
 
 if __name__ == '__main__':

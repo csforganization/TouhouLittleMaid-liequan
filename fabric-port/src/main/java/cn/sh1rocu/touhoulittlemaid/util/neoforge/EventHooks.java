@@ -1,6 +1,7 @@
 package cn.sh1rocu.touhoulittlemaid.util.neoforge;
 
 import cn.sh1rocu.touhoulittlemaid.api.event.*;
+import com.github.tartaricacid.touhoulittlemaid.init.registry.MobSpawnInfoRegistry;
 import net.minecraft.core.BlockPos;
 import net.minecraft.util.random.WeightedList;
 import net.minecraft.world.entity.Entity;
@@ -17,13 +18,18 @@ public class EventHooks {
     private static final WeightedList<MobSpawnSettings.SpawnerData> NO_SPAWNS = WeightedList.of();
 
     public static WeightedList<MobSpawnSettings.SpawnerData> getPotentialSpawns(LevelAccessor level, MobCategory category, BlockPos pos, WeightedList<MobSpawnSettings.SpawnerData> oldList) {
+        // Fabric 在只有一个订阅者时直接返回它。每次重新读取，保留联动的动态注册、顺序和取消。
+        var handler = PotentialSpawnsEvent.CALLBACK.invoker();
+        if (handler == MobSpawnInfoRegistry.ADD_FAIRY) {
+            return MobSpawnInfoRegistry.withFairy(level, category, oldList);
+        }
         PotentialSpawnsEvent event = new PotentialSpawnsEvent(level, category, pos, oldList);
-        PotentialSpawnsEvent.CALLBACK.invoker().post(event);
+        handler.post(event);
         if (event.isCanceled())
             return NO_SPAWNS;
         else if (event.getSpawnerDataList() == oldList.unwrap())
             return oldList;
-        return WeightedList.of(event.getSpawnerDataList());
+        return MobSpawnInfoRegistry.finish(event.getSpawnerDataList());
     }
 
     public static boolean canMountEntity(Entity entityMounting, Entity entityBeingMounted, boolean isMounting) {

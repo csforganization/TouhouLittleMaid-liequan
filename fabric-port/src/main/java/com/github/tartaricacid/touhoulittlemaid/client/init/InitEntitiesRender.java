@@ -16,13 +16,7 @@ import net.fabricmc.fabric.api.client.rendering.v1.ModelLayerRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.PictureInPictureRendererRegistry;
 import net.minecraft.client.renderer.blockentity.BlockEntityRenderers;
 import net.minecraft.client.renderer.entity.EntityRenderers;
-import net.minecraft.client.renderer.entity.MagmaCubeRenderer;
-import net.minecraft.client.renderer.entity.SlimeRenderer;
 import net.minecraft.client.renderer.entity.ThrownItemRenderer;
-import net.minecraft.world.entity.EntityTypes;
-
-import static com.github.tartaricacid.touhoulittlemaid.client.resource.bedrock.InternalBedrockModelRegistry.MARISA_YUKKURI;
-import static com.github.tartaricacid.touhoulittlemaid.client.resource.bedrock.InternalBedrockModelRegistry.REIMU_YUKKURI;
 
 public final class InitEntitiesRender {
     public static void onEntityRenderers() {
@@ -38,9 +32,6 @@ public final class InitEntitiesRender {
         EntityRenderers.register(EntitySit.TYPE, EntitySitRenderer::new);
         EntityRenderers.register(EntityBroom.TYPE, EntityBroomRender::new);
         EntityRenderers.register(MaidFishingHook.TYPE, MaidFishingHookRenderer::new);
-        EntityRenderers.register(EntityTypes.SLIME, context -> new YukkuriRenderer<>(context, REIMU_YUKKURI, new SlimeRenderer(context)));
-        EntityRenderers.register(EntityTypes.MAGMA_CUBE, context -> new YukkuriRenderer<>(context, MARISA_YUKKURI, new MagmaCubeRenderer(context)));
-        EntityRenderers.register(EntityTypes.EXPERIENCE_ORB, PointItemRenderer::new);
 
         BlockEntityRenderers.register(InitBlocks.ALTAR_BE, AltarRenderer::new);
         BlockEntityRenderers.register(InitBlocks.STATUE_BE, StatueRenderer::new);

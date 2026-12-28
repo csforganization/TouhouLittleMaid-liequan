@@ -4,6 +4,7 @@ import com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil;
 import com.github.tartaricacid.touhoulittlemaid.api.task.FunctionCallSwitchResult;
 import com.github.tartaricacid.touhoulittlemaid.api.task.IMaidTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidExtinguishingTask;
+import com.github.tartaricacid.touhoulittlemaid.entity.backpack.data.WorkInventory;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.init.InitItems;
 import com.github.tartaricacid.touhoulittlemaid.init.InitSounds;
@@ -15,6 +16,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.ai.behavior.BehaviorControl;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.phys.AABB;
 
 import javax.annotation.Nullable;
 import java.util.Collections;
@@ -51,17 +53,26 @@ public class TaskExtinguishing implements IMaidTask {
     }
 
     @Override
+    public AABB searchDimension(EntityMaid maid) {
+        // Home 的感知框固定在工作点，高低差和边界处仍应看见身边的宠物。
+        // 回家途中只看身边，避免在远距离传送后扫描横跨工作点和当前位置的大框。
+        var nearby = maid.getBoundingBox().inflate(2, 1, 2);
+        if (maid.hasHome() && !maid.isWithinHome()) return nearby;
+        return IMaidTask.super.searchDimension(maid).minmax(nearby);
+    }
+
+    @Override
     public boolean enablePanic(EntityMaid maid) {
         return false;
     }
 
     private boolean hasExtinguisher(EntityMaid maid) {
-        return maid.getMainHandItem().getItem() == InitItems.EXTINGUISHER;
+        return WorkInventory.hasSupply(maid, maid.getAvailableInv(true), stack -> stack.is(InitItems.EXTINGUISHER));
     }
 
     @Override
     public FunctionCallSwitchResult onFunctionCallSwitch(EntityMaid maid) {
-        if (hasExtinguisher(maid)) {
+        if (maid.getMainHandItem().is(InitItems.EXTINGUISHER) || maid.getOffhandItem().is(InitItems.EXTINGUISHER)) {
             return FunctionCallSwitchResult.NO_CHANGE;
         }
         if (TaskEquipUtil.tryEquipFromBackpack(maid, item -> item.getItem() == InitItems.EXTINGUISHER)) {

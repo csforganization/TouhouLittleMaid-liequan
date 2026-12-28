@@ -2,6 +2,10 @@
   "values": [
     "#minecraft:doors",
     "#minecraft:fences",
-    "#minecraft:climbable"
+    "#minecraft:climbable",
+    {
+      "id": "kaleidoscope_tavern:pressing_tub",
+      "required": false
+    }
   ]
 }

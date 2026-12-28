@@ -7,6 +7,8 @@ import com.github.tartaricacid.touhoulittlemaid.advancements.maid.TriggerType;
 import com.github.tartaricacid.touhoulittlemaid.data.PowerAttachment;
 import com.github.tartaricacid.touhoulittlemaid.init.InitDataAttachment;
 import com.github.tartaricacid.touhoulittlemaid.init.InitTrigger;
+import com.github.tartaricacid.touhoulittlemaid.migration.HeldFields;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacyRecord;
 import com.github.tartaricacid.touhoulittlemaid.network.NetworkHandler;
 import com.github.tartaricacid.touhoulittlemaid.network.message.BeaconAbsorbPackage;
 import com.github.tartaricacid.touhoulittlemaid.network.message.SyncDataPackage;
@@ -14,6 +16,7 @@ import com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.protocol.game.ClientboundTakeItemEntityPacket;
 import net.minecraft.network.syncher.SynchedEntityData;
@@ -59,6 +62,7 @@ public class EntityPowerPoint extends Entity implements IEntityWithComplexSpawn,
     public int value;
 
     private int health = 5;
+    private @Nullable CompoundTag held;
     private @Nullable Player followingPlayer;
     private int followingTime;
 
@@ -103,7 +107,7 @@ public class EntityPowerPoint extends Entity implements IEntityWithComplexSpawn,
     }
 
     /**
-     * P 点可以向经验转换，转换比率为 4P = 1 XP
+     * 每四个溢出的百分之一 P 单位转换为一点经验。
      */
     public static int transPowerValueToXpValue(int powerValue) {
         return powerValue / 4;
@@ -260,13 +264,22 @@ public class EntityPowerPoint extends Entity implements IEntityWithComplexSpawn,
         compound.putShort("Health", (short) this.health);
         compound.putShort("Age", (short) this.age);
         compound.putShort("Value", (short) this.value);
+        HeldFields.saveEntity(compound, held);
     }
 
     @Override
     public void readAdditionalSaveData(ValueInput compound) {
-        this.health = compound.getShortOr("Health", (short) 0);
-        this.age = compound.getShortOr("Age", (short) 0);
-        this.value = compound.getShortOr("Value", (short) 0);
+        var raw = LegacyRecord.source(compound);
+        held = HeldFields.read(raw, HeldFields.ENTITY);
+        boolean validValue = raw == null || !raw.contains("Value") || LegacyRecord.integer(raw.get("Value"), 0, Short.MAX_VALUE);
+        boolean validAge = raw == null || !raw.contains("Age") || LegacyRecord.integer(raw.get("Age"), 0, Short.MAX_VALUE);
+        boolean validHealth = raw == null || !raw.contains("Health") || LegacyRecord.integer(raw.get("Health"), 0, Short.MAX_VALUE);
+        if (raw != null && (!validValue || !validAge || !validHealth)) {
+            held = HeldFields.keep(held, raw, "Health", "Age", "Value");
+        }
+        this.health = validHealth ? compound.getShortOr("Health", (short) 5) : 5;
+        this.age = validAge ? compound.getShortOr("Age", (short) 0) : 0;
+        this.value = validValue ? compound.getShortOr("Value", (short) 0) : 0;
     }
 
     @Override
@@ -282,26 +295,27 @@ public class EntityPowerPoint extends Entity implements IEntityWithComplexSpawn,
         player.takeXpDelay = 2;
         this.take(player, 1);
 
-        PowerAttachment power = player.getAttachedOrCreate(POWER_NUM);
-        if (this.value > 0) {
-            if (power.get() + value / 100.0f > PowerAttachment.MAX_POWER) {
-                power.add(PowerAttachment.MAX_POWER - power.get());
-                int residualValue = value - (int) (PowerAttachment.MAX_POWER * 100) + (int) (power.get() * 100);
-                // 和原版设计不同，该数值过大，故缩小一些
-                player.giveExperiencePoints(transPowerValueToXpValue(residualValue));
-                player.setAttached(POWER_NUM, new PowerAttachment(power.get()));
-            } else {
-                power.add(value / 100.0f);
-                player.setAttached(POWER_NUM, new PowerAttachment(power.get()));
+        PowerAttachment updated = null;
+        if (value > 0) {
+            var current = player.getAttachedOrCreate(POWER_NUM);
+            float limit = PowerAttachment.maximum(player);
+            // 已满时整份掉落都按溢出计算。保留拾取动作和进度，不重写或广播未变化的余额。
+            int excess = value;
+            if (current.get() != limit) {
+                updated = current.copy();
+                excess = updated.collect(value, limit);
             }
+            int xp = transPowerValueToXpValue(excess);
+            if (xp > 0) player.giveExperiencePoints(xp);
+            if (updated != null) player.setAttached(POWER_NUM, updated);
         }
         this.discard();
 
         if (player instanceof ServerPlayer serverPlayer) {
-            int maidNum = player.getAttachedOrCreate(InitDataAttachment.MAID_NUM).get();
-            SyncDataPackage msg = new SyncDataPackage(power.get(), maidNum);
-            PacketDistributor.sendToPlayer(serverPlayer, msg);
-
+            if (updated != null) {
+                int maidNum = player.getAttachedOrCreate(InitDataAttachment.MAID_NUM).get();
+                PacketDistributor.sendToPlayer(serverPlayer, new SyncDataPackage(updated.get(), maidNum));
+            }
             InitTrigger.MAID_EVENT.trigger(serverPlayer, TriggerType.PICKUP_POWER_POINT);
         }
     }

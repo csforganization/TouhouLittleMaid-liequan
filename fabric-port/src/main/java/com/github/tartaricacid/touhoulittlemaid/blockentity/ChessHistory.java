@@ -1,6 +1,7 @@
 package com.github.tartaricacid.touhoulittlemaid.blockentity;
 
 import com.github.tartaricacid.touhoulittlemaid.api.game.BoardPosition;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacyRecord;
 import com.github.tartaricacid.touhoulittlemaid.util.CChessUtil;
 import com.github.tartaricacid.touhoulittlemaid.util.WChessUtil;
 import net.minecraft.nbt.CompoundTag;
@@ -34,9 +35,42 @@ final class ChessHistory {
     /** Never replay directly on the live position: truncated or stale history must not change the board. */
     @Nullable BoardPosition load(ValueInput input, BoardPosition.Type type, String current,
                                  int playerMoves, ChessOutcome outcome) {
-        start = current;
+        var raw = LegacyRecord.source(input);
+        boolean western = type == BoardPosition.Type.CHESS;
+        if (raw != null && (raw.contains("ChessData") && raw.getString("ChessData").isEmpty()
+                || raw.contains("ChessCounter") && !LegacyRecord.integer(raw.get("ChessCounter"), 0, Integer.MAX_VALUE - 1)
+                || raw.contains("SelectChessPoint") && !LegacyRecord.integer(raw.get("SelectChessPoint"), 0, western ? 127 : 255))) {
+            return null;
+        }
+        int selected = input.getIntOr("SelectChessPoint", 0);
+        if (selected != 0 && !(western ? chessSquare(selected) : xiangqiSquare(selected))) return null;
+        try {
+            var restored = type.restore(current).orElse(null);
+            if (restored == null) return null;
+            start = switch (restored) {
+                case BoardPosition.Chess c -> c.position().toFen();
+                case BoardPosition.Xiangqi c -> c.position().toFen();
+                case BoardPosition.Gomoku ignored -> throw new IllegalArgumentException();
+            };
+            var replayed = replay(input, type, start, playerMoves, outcome);
+            return replayed == null ? restored : replayed;
+        } catch (RuntimeException | StackOverflowError unreadable) {
+            return null;
+        }
+    }
+
+    private static boolean chessSquare(int index) {
+        return index > 0 && index < 128 && com.github.tartaricacid.touhoulittlemaid.api.game.chess.Position.IN_BOARD(index);
+    }
+
+    private static boolean xiangqiSquare(int index) {
+        return index > 0 && index < 256 && com.github.tartaricacid.touhoulittlemaid.api.game.xqwlight.Position.IN_BOARD(index);
+    }
+
+    private @Nullable BoardPosition replay(ValueInput input, BoardPosition.Type type, String current,
+                                            int playerMoves, ChessOutcome outcome) {
         int[] moves = input.getIntArray(MOVES).orElse(null);
-        if (moves == null || moves.length == 0) return null;
+        if (moves == null || moves.length == 0 || moves.length > 100) return null;
         String initial = input.getStringOr(START, "");
         BoardPosition candidate = type.decode(initial).orElse(null);
         // Only the player's moves count, and a puzzle can start on either side's turn.

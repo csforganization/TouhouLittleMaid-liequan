@@ -1,0 +1,9 @@
+{
+  "replace": false,
+  "values": [
+    {
+      "id": "example_mod:tea_bush",
+      "required": false
+    }
+  ]
+}

@@ -50,7 +50,7 @@ public class MaidClimbManager {
         if (this.isCanClimb()) {
             Vec3 vec3 = maid.position();
             if (vec3.x() % 1 != 0.5D || vec3.z() % 1 != 0.5) {
-                BlockPos currentPosition = maid.blockPosition().mutable();
+                BlockPos currentPosition = maid.blockPosition();
                 Vec3 centerPos = Vec3.atBottomCenterOf(currentPosition);
                 maid.moveOrInterpolateTo(new Vec3(centerPos.x, vec3.y(), centerPos.z));
             }
@@ -68,9 +68,9 @@ public class MaidClimbManager {
         if (path != null && !path.isDone()) {
             // 女仆是要爬梯子而不是路过梯子，那么也就意味着当前节点的前后必有一个节点是同坐标的
             for (int i = Math.max(0, path.getNextNodeIndex() - 3); i < Math.min(path.getNodeCount(), path.getNextNodeIndex() + 3) - 1; i++) {
-                BlockPos pos1 = path.getNodePos(i);
-                BlockPos pos2 = path.getNodePos(i + 1);
-                if (pos1.getX() == pos2.getX() && pos1.getZ() == pos2.getZ()) {
+                var pos1 = path.getNode(i);
+                var pos2 = path.getNode(i + 1);
+                if (pos1.x == pos2.x && pos1.z == pos2.z) {
                     result = true;
                     break;
                 }

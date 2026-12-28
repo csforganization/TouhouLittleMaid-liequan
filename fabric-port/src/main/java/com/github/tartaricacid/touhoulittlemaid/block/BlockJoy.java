@@ -3,6 +3,7 @@ package com.github.tartaricacid.touhoulittlemaid.block;
 import com.github.tartaricacid.touhoulittlemaid.blockentity.BlockEntityJoy;
 import com.github.tartaricacid.touhoulittlemaid.entity.item.EntitySit;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import com.github.tartaricacid.touhoulittlemaid.util.MaidInteraction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.registries.Registries;
@@ -100,14 +101,20 @@ public abstract class BlockJoy extends BaseEntityBlock {
         Vec3 sitPos = this.sitPosition();
         Vec3 corner = Vec3.atLowerCornerWithOffset(pos, sitPos.x, sitPos.y, sitPos.z);
 
+        seatMaid(maid, joy, level, pos, corner, state.getValue(FACING).getOpposite().toYRot());
+    }
+
+    protected final void seatMaid(EntityMaid maid, BlockEntityJoy joy, Level level, BlockPos pos, Vec3 corner, float facing) {
+        if (!MaidInteraction.seatFree(maid, corner)) return;
         EntitySit newSitEntity = new EntitySit(level, corner, this.getTypeName(), pos);
-        newSitEntity.setYRot(state.getValue(FACING).getOpposite().toYRot() + this.sitYRot());
-        level.addFreshEntity(newSitEntity);
-
-        joy.setSitId(newSitEntity.getUUID());
-        joy.setChanged();
-
-        maid.startRiding(newSitEntity);
+        newSitEntity.setYRot(facing + this.sitYRot());
+        if (!level.addFreshEntity(newSitEntity)) return;
+        if (maid.startRiding(newSitEntity)) {
+            joy.setSitId(newSitEntity.getUUID());
+            joy.setChanged();
+        } else {
+            newSitEntity.discard();
+        }
     }
 
     @Nullable

@@ -1,8 +1,9 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.task;
 
-import com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil;
 import com.github.tartaricacid.touhoulittlemaid.api.task.IFarmTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil;
+import com.github.tartaricacid.touhoulittlemaid.util.TaskEquipUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.resources.Identifier;
@@ -35,14 +36,15 @@ public class TaskSugarCane implements IFarmTask {
 
     @Override
     public boolean canHarvest(EntityMaid maid, BlockPos cropPos, BlockState cropState) {
+        if (!cropState.is(Blocks.SUGAR_CANE)) return false;
         BlockState blockDownState = maid.level.getBlockState(cropPos.below());
         BlockState blockDown2State = maid.level.getBlockState(cropPos.below(2));
-        return cropState.is(Blocks.SUGAR_CANE) && blockDownState.is(Blocks.SUGAR_CANE) && canSustainSugarCane(blockDown2State);
+        return blockDownState.is(Blocks.SUGAR_CANE) && canSustainSugarCane(blockDown2State);
     }
 
     @Override
     public void harvest(EntityMaid maid, BlockPos cropPos, BlockState cropState) {
-        maid.destroyBlock(cropPos);
+        TaskEquipUtil.harvestBlock(maid, cropPos, cropState, null, true);
     }
 
     @Override
@@ -75,8 +77,10 @@ public class TaskSugarCane implements IFarmTask {
 
     private boolean hasWaterSourceBlock(Level world, BlockPos basePos) {
         for (Direction direction : Direction.Plane.HORIZONTAL) {
-            BlockState offsetState = world.getBlockState(basePos.relative(direction));
-            FluidState fluidState = world.getFluidState(basePos.relative(direction));
+            var neighbor = basePos.relative(direction);
+            if (!world.isLoaded(neighbor)) continue;
+            BlockState offsetState = world.getBlockState(neighbor);
+            FluidState fluidState = offsetState.getFluidState();
             if (fluidState.is(FluidTags.WATER) || offsetState.is(Blocks.FROSTED_ICE)) {
                 return true;
             }

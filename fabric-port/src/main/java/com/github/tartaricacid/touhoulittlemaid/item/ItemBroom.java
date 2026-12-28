@@ -62,7 +62,8 @@ public class ItemBroom extends Item {
             if (context.getPlayer() != null) {
                 broom.setOwner(context.getPlayer());
             }
-            world.addFreshEntity(broom);
+            broom.loadStoredFields(stack);
+            if (!world.addFreshEntity(broom)) return InteractionResult.FAIL;
             world.playSound(null, broom.getX(), broom.getY(), broom.getZ(),
                     SoundEvents.WOOL_PLACE, SoundSource.BLOCKS, 0.75F, 0.8F);
         }

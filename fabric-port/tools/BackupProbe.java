@@ -43,7 +43,8 @@ final class BackupProbe implements SessionProbe.Scenario {
     @Override
     public void tick(Minecraft mc) {
         if (pending == null || mc.player == null || mc.level == null || mc.gameMode == null || mc.gui.screen() != null) return;
-        if (pending.startsWith("tlm backup get @s") || pending.startsWith("tlm maid ")) {
+        if (pending.startsWith("tlm backup get @s") || pending.startsWith("tlm backup page @s ")
+                || pending.startsWith("tlm maid ")) {
             mc.player.connection.sendCommand(pending);
         } else if (pending.equals("full") || pending.equals("retry")) {
             var hand = mc.player.getMainHandItem();

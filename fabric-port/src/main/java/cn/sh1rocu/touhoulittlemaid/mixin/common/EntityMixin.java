@@ -3,15 +3,19 @@ package cn.sh1rocu.touhoulittlemaid.mixin.common;
 import cn.sh1rocu.touhoulittlemaid.api.extension.IEntity;
 import cn.sh1rocu.touhoulittlemaid.util.neoforge.EventHooks;
 import com.github.tartaricacid.touhoulittlemaid.block.BlockAltar;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacyPlayerData;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.storage.ValueInput;
 import org.jetbrains.annotations.Nullable;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.Shadow;
 import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
+import org.spongepowered.asm.mixin.injection.ModifyVariable;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfoReturnable;
 
@@ -20,6 +24,12 @@ public class EntityMixin {
     @Shadow
     @Nullable
     private Entity vehicle;
+
+    // Fabric 在 readAdditionalSaveData 之前读取附件。只在服务端加载玩家实物时替换有问题的输入。
+    @ModifyVariable(method = "load", at = @At("HEAD"), argsOnly = true)
+    private ValueInput tlm$playerAttachments(ValueInput input) {
+        return (Object) this instanceof ServerPlayer player ? LegacyPlayerData.protect(player, input) : input;
+    }
 
     // Only the sound dispatch sees the stored material. The movement event still describes the altar.
     @ModifyArg(method = "walkingStepSound", index = 1, at = @At(value = "INVOKE",

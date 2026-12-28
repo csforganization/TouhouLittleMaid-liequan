@@ -32,7 +32,7 @@ import static com.github.tartaricacid.touhoulittlemaid.entity.ai.edible.MaidEdib
 public final class EdibleProbe implements ILittleMaid {
     public EdibleProbe() {
         CommandRegistrationCallback.EVENT.register((dispatcher, context, selection) -> {
-            for (String phase : new String[]{"start", "reload"}) {
+            for (String phase : new String[]{"start", "retry", "reload"}) {
                 dispatcher.register(Commands.literal("tlm_edible_" + phase).requires(s -> s.getEntity() == null).executes(ctx -> {
                     try {
                         run(ctx.getSource().getLevel(), phase);
@@ -62,6 +62,8 @@ public final class EdibleProbe implements ILittleMaid {
         var maid = new EntityMaid(level);
         maid.setUUID(new UUID(0, 4300 + id));
         maid.setPos(pos.getX() + dx + .5, pos.getY() - (dx == 0 ? 0 : 1), pos.getZ() + .5);
+        // Run the component directly with the worker standing on the prepared stone floor.
+        maid.setOnGround(true);
         maid.setNoAi(true);
         maid.setHomeModeEnable(true);
         maid.setHomeTo(pos.below(), 3);
@@ -79,11 +81,16 @@ public final class EdibleProbe implements ILittleMaid {
         check(new MaidStealEdibleMoveBlockTask(.6f).tryStart(level, maid, level.getGameTime()), "search " + p);
         check(brain.isMemoryValue(InitBrains.MAID_EDIBLE_BLOCK_ACTION, action), "wrong action " + p);
         check(brain.getMemory(InitBrains.TARGET_POS).orElseThrow().currentBlockPosition().equals(p), "wrong site " + p);
-        check(brain.getMemory(MemoryModuleType.WALK_TARGET).orElseThrow().getTarget().currentBlockPosition().equals(p), "wrong route " + p);
+        check(!brain.hasMemoryValue(MemoryModuleType.WALK_TARGET), "unnecessary walk to nearby cabinet " + p);
     }
 
     private static void act(ServerLevel level, EntityMaid maid, int id) {
-        check(new MaidStealEdibleUseTask(2).tryStart(level, maid, level.getGameTime()), "tryStart " + id);
+        var use = new MaidStealEdibleUseTask(2);
+        long now = level.getGameTime();
+        check(use.tryStart(level, maid, now), "tryStart " + id);
+        for (int tick = 0; tick <= 8 && use.getStatus() == net.minecraft.world.entity.ai.behavior.Behavior.Status.RUNNING; tick++) {
+            use.tickOrStop(level, maid, now + tick);
+        }
         var brain = maid.getBrain();
         System.out.println("TLM_ACTION id=" + id + " target=" + brain.getMemory(InitBrains.TARGET_POS).isPresent()
                 + " walk=" + brain.getMemory(MemoryModuleType.WALK_TARGET).isPresent());
@@ -117,15 +124,23 @@ public final class EdibleProbe implements ILittleMaid {
                 if (i != 5 && i != 6) act(level, a, i);
                 if (i == 7) {
                     target(level, a, p, TRY_STEAL);
-                    act(level, a, i);
-                    check(a.getFavorability() == 1, "duplicate credit");
+                    check(!new MaidStealEdibleUseTask(2).tryStart(level, a, level.getGameTime()), "same tick second bite");
+                    check(level.getBlockState(p).getValue(CakeBlock.BITES) == 1 && a.getFavorability() == 1, "early bite");
+                    System.out.println("TLM_PROBE duplicate bite blocked; first bite and credit preserved");
                 }
+                continue;
+            }
+            if (i == 7 && phase.equals("retry")) {
+                var a = (EntityMaid) level.getEntity(new UUID(0, 4307));
+                act(level, a, i);
+                check(a.getFavorability() == 1, "duplicate credit");
             }
             var state = level.getBlockState(p);
             System.out.println("TLM_SITE phase=" + phase + " id=" + i + " block=" + state.getBlock()
                     + " bites=" + (state.is(Blocks.CAKE) ? state.getValue(CakeBlock.BITES) : -1)
                     + " above=" + level.getBlockState(p.above()).getBlock());
         }
+        if (phase.equals("start")) return;
         for (int id = 1; id <= 11; id++) {
             var m = (EntityMaid) level.getEntity(new UUID(0, 4300 + id));
             check(m.getMainHandItem().is(Items.IRON_SWORD) && m.getOffhandItem().isEmpty(), "hands " + id);

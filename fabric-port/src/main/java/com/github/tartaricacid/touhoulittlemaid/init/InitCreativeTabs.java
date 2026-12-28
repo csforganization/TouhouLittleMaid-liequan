@@ -62,11 +62,17 @@ public class InitCreativeTabs {
                 output.accept(NIMBLE_FABRIC);
                 output.accept(ITEM_MAGNET_BAUBLE);
                 output.accept(MUTE_BAUBLE);
+                output.accept(IBUKI_GOURD);
+                output.accept(MINI_HAKKERO);
+                output.accept(ALICE_DOLL);
+                output.accept(INVENTORY_ASTROLABE);
+                output.accept(SCARLET_CHEF_HAT);
                 output.accept(WIRELESS_IO);
                 output.accept(TRUMPET);
                 output.accept(RED_FOX_SCROLL);
                 output.accept(WHITE_FOX_SCROLL);
                 output.accept(SERVANT_BELL);
+                output.accept(RECALL_BELL);
                 output.accept(KAPPA_COMPASS);
                 output.accept(EXTINGUISHER);
                 output.accept(GOMOKU);
@@ -113,6 +119,7 @@ public class InitCreativeTabs {
                     addEnchantmentBook(reg.get(EnchantmentKeys.IMPEDING), output);
                     addEnchantmentBook(reg.get(EnchantmentKeys.SPEEDY), output);
                     addEnchantmentBook(reg.get(EnchantmentKeys.ENDERS_ENDER), output);
+                    addEnchantmentBook(reg.get(EnchantmentKeys.TRAJECTORY_CORRECTION), output);
                 });
             }).build());
 

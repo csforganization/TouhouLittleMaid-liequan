@@ -90,7 +90,7 @@ public class DownloadInfo implements ProgressListener {
     }
 
     public List<String> getAuthor() {
-        return author;
+        return author != null ? author : List.of();
     }
 
     public String getFileName() {
@@ -106,7 +106,7 @@ public class DownloadInfo implements ProgressListener {
     }
 
     public String getName() {
-        return name;
+        return name != null ? name : "";
     }
 
     public String getVersion() {

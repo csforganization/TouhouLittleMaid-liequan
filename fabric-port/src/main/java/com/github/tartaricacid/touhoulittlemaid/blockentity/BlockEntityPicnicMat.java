@@ -1,17 +1,22 @@
 package com.github.tartaricacid.touhoulittlemaid.blockentity;
 
-import cn.sh1rocu.touhoulittlemaid.util.neoforge.ValueInputUtil;
 import cn.sh1rocu.touhoulittlemaid.util.neoforge.ValueOutputUtil;
 import cn.sh1rocu.touhoulittlemaid.util.transfer.ItemStacksResourceHandler;
 import cn.sh1rocu.touhoulittlemaid.util.transfer.ItemUtil;
 import cn.sh1rocu.touhoulittlemaid.util.transfer.ResourceHandler;
+import com.github.tartaricacid.touhoulittlemaid.block.BlockPicnicMat;
 import com.github.tartaricacid.touhoulittlemaid.init.InitBlocks;
 import com.github.tartaricacid.touhoulittlemaid.inventory.handler.PicnicMatItemHandler;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacyRecord;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacySlots;
 import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.UUIDUtil;
+import net.minecraft.nbt.ListTag;
+import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Util;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
@@ -29,10 +34,11 @@ public class BlockEntityPicnicMat extends BlockEntityBase {
             Util.NIL_UUID, Util.NIL_UUID,
             Util.NIL_UUID, Util.NIL_UUID
     };
-    private BlockPos centerPos = BlockPos.ZERO;
+    private BlockPos centerPos;
 
     public BlockEntityPicnicMat(BlockPos pos, BlockState blockState) {
         super(InitBlocks.PICNIC_MAT_BE, pos, blockState);
+        centerPos = pos;
     }
 
     @Override
@@ -46,15 +52,44 @@ public class BlockEntityPicnicMat extends BlockEntityBase {
     @Override
     public void loadAdditional(ValueInput input) {
         super.loadAdditional(input);
-        centerPos = input.read(CENTER_POS, BlockPos.CODEC).orElse(BlockPos.ZERO);
-        ValueInputUtil.readChild(input, STORAGE_ITEM, this.handler);
-
+        handler.deserialize(LegacySlots.blockStorage(input, STORAGE_ITEM));
         Arrays.fill(this.sitIds, Util.NIL_UUID);
-        input.read(SIT_IDS, UUIDUtil.CODEC.listOf()).ifPresent(ids -> {
-            for (int i = 0; i < ids.size() && i < this.sitIds.length; i++) {
-                this.sitIds[i] = ids.get(i);
+        var raw = LegacyRecord.source(input);
+        var center = raw == null ? input.read(CENTER_POS, BlockPos.CODEC).orElse(null)
+                : LegacyRecord.point(raw.get(CENTER_POS));
+        boolean local = center != null && center.getY() == worldPosition.getY()
+                && Math.abs((long) center.getX() - worldPosition.getX()) <= 2
+                && Math.abs((long) center.getZ() - worldPosition.getZ()) <= 2
+                && (!getBlockState().getValue(BlockPicnicMat.PART).isCenter() || center.equals(worldPosition));
+        centerPos = local ? center : worldPosition;
+        if (raw == null) {
+            input.read(SIT_IDS, UUIDUtil.CODEC.listOf(0, sitIds.length)).ifPresent(ids -> {
+                for (int i = 0; i < ids.size(); i++) sitIds[i] = ids.get(i);
+            });
+            return;
+        }
+        if (!local && raw.contains(CENTER_POS)) holdFields(raw, CENTER_POS);
+        if (!raw.contains(SIT_IDS)) return;
+        if (raw.get(SIT_IDS) instanceof ListTag ids && ids.size() <= sitIds.length) {
+            boolean valid = true;
+            for (int i = 0; i < ids.size(); i++) {
+                var uuid = LegacyRecord.uuid(ids.get(i));
+                if (uuid != null) sitIds[i] = uuid;
+                else valid = false;
             }
-        });
+            if (!valid) holdFields(raw, SIT_IDS);
+        } else holdFields(raw, SIT_IDS);
+    }
+
+    @Override
+    public void preRemoveSideEffects(BlockPos pos, BlockState state) {
+        // 完整野餐垫的篮子只装中心库存。残缺旧边块若另有实物，拆下时原样掉落，不额外生成篮子。
+        if (level instanceof ServerLevel server && !state.getValue(BlockPicnicMat.PART).isCenter()) {
+            for (int i = 0; i < handler.size(); i++) {
+                var stack = getStorageItem(i);
+                if (!stack.isEmpty()) Block.popResource(server, pos, stack);
+            }
+        }
     }
 
     public void setCenterPos(BlockPos centerPos) {

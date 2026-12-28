@@ -1,10 +1,12 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.item;
 
 import com.github.tartaricacid.touhoulittlemaid.init.InitSounds;
+import com.github.tartaricacid.touhoulittlemaid.migration.HeldFields;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacyRecord;
 import com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil;
-import com.mojang.serialization.Codec;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.Identifier;
@@ -59,6 +61,7 @@ public class EntityBox extends Entity {
     // 用于第二阶段蛋糕盒动画计算的变量
     public long thirdStageTimeStamp = 0L;
     private int thirdStageTicks = 0;
+    private @Nullable CompoundTag held;
 
     public EntityBox(EntityType<?> entityTypeIn, Level worldIn) {
         super(entityTypeIn, worldIn);
@@ -135,14 +138,28 @@ public class EntityBox extends Entity {
 
     @Override
     protected void readAdditionalSaveData(ValueInput input) {
-        input.read(STAGE_TAG, Codec.INT).ifPresent(this::setOpenStage);
-        input.read(TEXTURE_TAG, Codec.INT).ifPresent(this::setTextureIndex);
+        var raw = LegacyRecord.source(input);
+        held = HeldFields.read(raw, HeldFields.ENTITY);
+        int stage = input.getIntOr(STAGE_TAG, FIRST_STAGE);
+        int texture = input.getIntOr(TEXTURE_TAG, getTextureIndex());
+        if (raw != null && raw.contains(STAGE_TAG) && !LegacyRecord.integer(raw.get(STAGE_TAG), FIRST_STAGE, THIRD_STAGE)) {
+            held = HeldFields.keep(held, raw, STAGE_TAG);
+            stage = FIRST_STAGE;
+        }
+        if (raw != null && raw.contains(TEXTURE_TAG) && !LegacyRecord.integer(raw.get(TEXTURE_TAG), 0, MAX_TEXTURE_SIZE - 1)) {
+            held = HeldFields.keep(held, raw, TEXTURE_TAG);
+            texture = 0;
+        }
+        setOpenStage(stage);
+        setTextureIndex(texture);
+        thirdStageTicks = 0;
     }
 
     @Override
     protected void addAdditionalSaveData(ValueOutput compound) {
         compound.putInt(STAGE_TAG, this.getOpenStage());
         compound.putInt(TEXTURE_TAG, this.getTextureIndex());
+        HeldFields.saveEntity(compound, held);
     }
 
     @Override
@@ -168,7 +185,7 @@ public class EntityBox extends Entity {
     }
 
     private void setTextureIndex(int index) {
-        int clamped = Mth.clamp(index, 1, MAX_TEXTURE_SIZE - 1);
+        int clamped = Mth.clamp(index, 0, MAX_TEXTURE_SIZE - 1);
         this.entityData.set(TEXTURE_INDEX, clamped);
     }
 

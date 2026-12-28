@@ -373,6 +373,35 @@ final class MenuProbe implements SessionProbe.Scenario {
             settle--;
             return;
         }
+        if (pending.equals("RESPAWN")) {
+            if (!(screen instanceof net.minecraft.client.gui.screens.DeathScreen)) return;
+            var button = screen.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+                    .filter(b -> b.active && b.getMessage().getString().equals(Component.translatable("deathScreen.respawn").getString()))
+                    .findFirst().orElse(null);
+            if (button == null) return;
+            click(screen, button);
+            System.out.println("TLM_MENU done " + pending);
+            pending = null;
+            return;
+        }
+        if (pending.startsWith("ATTACHMENTS ")) {
+            String[] parts = pending.split(" ");
+            var subject = mc.level.players().stream().filter(p -> p.getGameProfile().name().equals(parts[1]))
+                    .findFirst().orElse(null);
+            if (subject == null || subject.isDeadOrDying() || screen != null) return;
+            var target = (AttachmentTarget) subject;
+            var power = target.getAttached(InitDataAttachment.POWER_NUM);
+            var count = target.getAttached(InitDataAttachment.MAID_NUM);
+            if (power == null || count == null || power.get() != Float.parseFloat(parts[2])
+                    || count.get() != Integer.parseInt(parts[3])) {
+                if (++stable < 100) return;
+                throw new AssertionError(pending + " actual power=" + (power == null ? "-" : power.get())
+                        + " count=" + (count == null ? "-" : count.get()));
+            }
+            System.out.println("TLM_MENU done " + pending);
+            pending = null;
+            return;
+        }
         if (pending.equals("END_CREDITS") || pending.equals("WAIT_CREDITS")) {
             if (!(screen instanceof net.minecraft.client.gui.screens.WinScreen credits)) return;
             if (pending.equals("END_CREDITS")) credits.onClose();
@@ -573,7 +602,25 @@ final class MenuProbe implements SessionProbe.Scenario {
                 widget(screen, MonsterListButton.class, w -> true);
             }
             case "INPUT" -> mc.gameMode.handleContainerInput(menu.containerId, Integer.parseInt(args[2]),
-                    args[1].equals("SWAP") ? mc.player.getInventory().getSelectedSlot() : 0, ContainerInput.valueOf(args[1]), mc.player);
+                    args[1].equals("SWAP") ? mc.player.getInventory().getSelectedSlot() : args.length > 3 ? Integer.parseInt(args[3]) : 0,
+                    ContainerInput.valueOf(args[1]), mc.player);
+            case "CONTENTS" -> {
+                var actual = new StringBuilder("CONTENTS");
+                describe(actual, "cursor", menu.getCarried());
+                for (int i = 0; i < menu.slots.size(); i++) {
+                    var item = menu.getSlot(i).getItem();
+                    describe(actual, Integer.toString(i), item);
+                    var box = item.get(net.minecraft.core.component.DataComponents.CONTAINER);
+                    var bundle = item.get(net.minecraft.core.component.DataComponents.BUNDLE_CONTENTS);
+                    var key = i + ".in";
+                    if (box != null) box.nonEmptyItemCopyStream().forEach(s -> describe(actual, key, s));
+                    if (bundle != null) bundle.itemCopyStream().forEach(s -> describe(actual, key, s));
+                }
+                if (!pending.contentEquals(actual)) {
+                    if (++stable > 30) throw new AssertionError("Expected " + pending + ", got " + actual);
+                    return;
+                }
+            }
             case "SLOT" -> {
                 var item = menu.getSlot(Integer.parseInt(args[1])).getItem();
                 if (item.getCount() != Integer.parseInt(args[2]) || !menu.getCarried().isEmpty()) return;

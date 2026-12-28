@@ -32,7 +32,7 @@ public final class PowerCommand {
     public static LiteralArgumentBuilder<CommandSourceStack> get() {
         LiteralArgumentBuilder<CommandSourceStack> pack = Commands.literal(POWER_NAME);
         RequiredArgumentBuilder<CommandSourceStack, EntitySelector> targets = Commands.argument(TARGETS_NAME, EntityArgument.players());
-        RequiredArgumentBuilder<CommandSourceStack, Float> count = Commands.argument(COUNT_NAME, FloatArgumentType.floatArg(0, PowerAttachment.MAX_POWER));
+        RequiredArgumentBuilder<CommandSourceStack, Float> count = Commands.argument(COUNT_NAME, FloatArgumentType.floatArg(0));
         RequiredArgumentBuilder<CommandSourceStack, String> handleType = Commands.argument(HANDLE_NAME, HandleTypeArgument.type());
 
         pack.then(Commands.literal(GET_NAME).then(Commands.argument(TARGETS_NAME, EntityArgument.players())
@@ -45,15 +45,20 @@ public final class PowerCommand {
         Collection<ServerPlayer> players = EntityArgument.getPlayers(context, TARGETS_NAME);
         float count = FloatArgumentType.getFloat(context, COUNT_NAME);
         String type = HandleTypeArgument.getType(context, HANDLE_NAME);
+        for (var player : players) {
+            float limit = PowerAttachment.maximum(player);
+            if (count > limit) throw CommandSyntaxException.BUILT_IN_EXCEPTIONS.floatTooHigh().create(count, limit);
+        }
         for (ServerPlayer player : players) {
+            float limit = PowerAttachment.maximum(player);
             PowerAttachment powerAttachment = player.getAttachedOrCreate(InitDataAttachment.POWER_NUM, () -> new PowerAttachment(0));
             MaidNumAttachment maidNumAttachment = player.getAttachedOrCreate(InitDataAttachment.MAID_NUM, () -> new MaidNumAttachment(0));
             switch (type) {
                 case "set":
-                    powerAttachment.set(count);
+                    powerAttachment = new PowerAttachment(count);
                     break;
                 case "add":
-                    powerAttachment.add(count);
+                    powerAttachment.add(count, limit);
                     break;
                 case "min":
                     powerAttachment.min(count);

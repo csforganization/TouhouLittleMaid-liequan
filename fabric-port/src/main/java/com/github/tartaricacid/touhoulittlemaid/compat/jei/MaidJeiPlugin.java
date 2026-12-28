@@ -56,6 +56,11 @@ public class MaidJeiPlugin implements IModPlugin {
                 Component.translatable("jei.touhou_little_maid.garage_kit.info")
         );
 
+        for (var gohei : java.util.List.of(InitItems.HAKUREI_GOHEI, InitItems.SANAE_GOHEI)) {
+            registration.addIngredientInfo(gohei.getDefaultInstance(), VanillaTypes.ITEM_STACK,
+                    Component.translatable("jei.touhou_little_maid.gohei.info"),
+                    Component.translatable("enchantment.touhou_little_maid.trajectory_correction.desc"));
+        }
         registration.addRecipes(AltarRecipeCategory.TYPE, ClientRecipeEvent.ALTAR_RECIPES);
     }
 

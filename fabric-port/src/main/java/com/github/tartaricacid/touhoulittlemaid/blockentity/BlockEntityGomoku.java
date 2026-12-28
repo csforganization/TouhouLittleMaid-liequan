@@ -5,9 +5,13 @@ import com.github.tartaricacid.touhoulittlemaid.api.game.gomoku.Point;
 import com.github.tartaricacid.touhoulittlemaid.api.game.gomoku.Statue;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.init.InitBlocks;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacyRecord;
 import com.github.tartaricacid.touhoulittlemaid.network.message.GomokuClientPackage;
 import com.mojang.serialization.Codec;
 import net.minecraft.core.BlockPos;
+import net.minecraft.nbt.ByteArrayTag;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.ListTag;
 import net.minecraft.util.Mth;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.storage.ValueInput;
@@ -47,13 +51,38 @@ public class BlockEntityGomoku extends BlockEntityBoard {
     @Override
     public void loadAdditional(ValueInput input) {
         super.loadAdditional(input);
+        var raw = LegacyRecord.source(input);
+        if (raw != null && !validData(raw)) {
+            recoverBoard(input);
+            return;
+        }
         this.chessData = new byte[15][15];
         input.read(CHESS_DATA, ChessData.CODEC).ifPresent(data -> this.chessData = data.grid);
         this.statue = input.getIntOr(STATUE, Statue.IN_PROGRESS.ordinal());
         this.playerTurn = input.getBooleanOr(PLAYER_TURN, true);
         this.chessCounter = input.getIntOr(CHESS_COUNTER, 0);
-        input.child(LATEST_CHESS_POINT).ifPresent(pointInput ->
-                this.latestChessPoint = Point.fromTag(pointInput));
+        this.latestChessPoint = input.child(LATEST_CHESS_POINT).map(Point::fromTag).orElse(Point.NULL);
+    }
+
+    private static boolean validData(CompoundTag raw) {
+        if (raw.contains(CHESS_COUNTER) && !LegacyRecord.integer(raw.get(CHESS_COUNTER), 0, ChessData.TOTAL_SIZE)
+                || raw.contains(STATUE) && !LegacyRecord.integer(raw.get(STATUE), 0, Statue.values().length - 1)
+                || raw.contains(PLAYER_TURN) && !LegacyRecord.integer(raw.get(PLAYER_TURN), 0, 1)) return false;
+        if (raw.get(CHESS_DATA) instanceof ByteArrayTag bytes) {
+            if (bytes.size() != ChessData.TOTAL_SIZE) return false;
+            for (byte cell : bytes.getAsByteArray()) if (cell < Point.EMPTY || cell > Point.WHITE) return false;
+        } else if (raw.get(CHESS_DATA) instanceof ListTag list) {
+            if (list.size() != ChessData.TOTAL_SIZE) return false;
+            for (var cell : list) if (!LegacyRecord.integer(cell, Point.EMPTY, Point.WHITE)) return false;
+        } else if (raw.contains(CHESS_DATA)) return false;
+        if (!raw.contains(LATEST_CHESS_POINT)) return true;
+        if (!(raw.get(LATEST_CHESS_POINT) instanceof CompoundTag point)) return false;
+        if (!LegacyRecord.integer(point.get("x"), -1, ChessData.SIZE - 1)
+                || !LegacyRecord.integer(point.get("y"), -1, ChessData.SIZE - 1)
+                || !LegacyRecord.integer(point.get("type"), Point.EMPTY, Point.WHITE)) return false;
+        int x = point.getIntOr("x", -1);
+        int y = point.getIntOr("y", -1);
+        return x >= 0 && y >= 0 || x == -1 && y == -1 && point.getIntOr("type", -1) == Point.EMPTY;
     }
 
     @Override
@@ -75,6 +104,7 @@ public class BlockEntityGomoku extends BlockEntityBoard {
 
     @Override
     public void reset() {
+        match().clear(false);
         cancelSearch();
         this.chessData = new byte[15][15];
         this.statue = Statue.IN_PROGRESS.ordinal();
@@ -103,6 +133,7 @@ public class BlockEntityGomoku extends BlockEntityBoard {
 
     // 调试功能，铺满棋盘，只剩三个位置
     public void clickWithDebug() {
+        match().clear(true);
         cancelSearch();
         byte[][] drawBoard = new byte[15][15];
         for (int x = 0; x < 15; x++) {
@@ -126,6 +157,11 @@ public class BlockEntityGomoku extends BlockEntityBoard {
         this.chessCounter = 15 * 15 - 3;
         this.statue = Statue.IN_PROGRESS.ordinal();
         this.playerTurn = true;
+    }
+
+    @Override
+    public boolean isGameOver() {
+        return getStatue() != Statue.IN_PROGRESS;
     }
 
     public boolean isPlayerTurn() {
@@ -159,7 +195,7 @@ public class BlockEntityGomoku extends BlockEntityBoard {
         private static final Codec<ChessData> CODEC = Codec.BYTE_BUFFER.xmap(
                 buffer -> {
                     byte[] bytes = new byte[TOTAL_SIZE];
-                    buffer.get(bytes);
+                    if (buffer.remaining() == TOTAL_SIZE) buffer.get(bytes);
 
                     byte[][] grid = new byte[SIZE][SIZE];
                     for (int i = 0; i < TOTAL_SIZE; i++) {

@@ -29,7 +29,7 @@ public class PotentialSpawnsEvent extends CancellableEvent {
         this.view = oldList.unwrap();
     }
 
-    public static final Event<Callback> CALLBACK = EventFactory.createArrayBacked(Callback.class, callbacks -> event -> {
+    public static final Event<Callback> CALLBACK = EventFactory.createArrayBacked(Callback.class, event -> {}, callbacks -> event -> {
         for (Callback callback : callbacks) {
             callback.post(event);
         }

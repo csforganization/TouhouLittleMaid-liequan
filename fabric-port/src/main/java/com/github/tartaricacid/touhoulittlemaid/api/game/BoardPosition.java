@@ -76,6 +76,16 @@ public sealed interface BoardPosition {
         }
 
         private BoardPosition decodeFen(String data) {
+            return readFen(data, false);
+        }
+
+        /** 已结束的棋局和旧摆盘也要能还原。不对存档局面尝试走子或重新判胜。 */
+        public Optional<BoardPosition> restore(String data) {
+            if (this == GOMOKU || data == null || data.length() > MAX_LENGTH) return Optional.empty();
+            return Optional.ofNullable(readFen(data, true));
+        }
+
+        private BoardPosition readFen(String data, boolean saved) {
             String[] fields = data.strip().split("\\s+");
             if (fields.length != 1 && fields.length != 2 && fields.length != 4 && fields.length != 6) return null;
             String side = fields.length > 1 ? fields[1] : "w";
@@ -85,7 +95,7 @@ public sealed interface BoardPosition {
             if (this == XIANGQI) {
                 layout = layout.replace('E', 'B').replace('e', 'b').replace('H', 'N').replace('h', 'n');
             }
-            if (!validRanks(layout)) return null;
+            if (!validRanks(layout, saved)) return null;
             String castle = fields.length >= 4 ? fields[2] : "-";
             String target = fields.length >= 4 ? fields[3] : "-";
             String fen = layout + " " + side;
@@ -94,6 +104,7 @@ public sealed interface BoardPosition {
                 var pos = new com.github.tartaricacid.touhoulittlemaid.api.game.xqwlight.Position();
                 pos.fromFen(fen);
                 if (!fen.equals(pos.toFen())) return null;
+                if (saved) return new Xiangqi(pos);
                 // The side that just moved cannot have left its own king in check.
                 pos.changeSide();
                 if (pos.checked()) return null;
@@ -109,13 +120,14 @@ public sealed interface BoardPosition {
             int ep = pos.enPassantSquare();
             if (ep != 0 && (pos.squares[ep] != 0 || pos.squares[ep - Position.FORWARD_DELTA(pos.sdPlayer)]
                     != Position.OPP_SIDE_TAG(pos.sdPlayer) + Position.PIECE_PAWN)) return null;
+            if (saved) return new Chess(pos);
             pos.changeSide();
             if (pos.checked()) return null;
             pos.changeSide();
             return pos.isMate() ? null : new Chess(pos);
         }
 
-        private boolean validRanks(String layout) {
+        private boolean validRanks(String layout, boolean saved) {
             boolean xiangqi = this == XIANGQI;
             int width = xiangqi ? 9 : 8;
             String[] ranks = layout.split("/", -1);
@@ -133,7 +145,7 @@ public sealed interface BoardPosition {
                     if (pieces.indexOf(piece) < 0 || ++sides[piece < 'a' ? 0 : 1] > 16) return false;
                     int count = ++counts[piece];
                     if (xiangqi) {
-                        if (count > (piece == 'P' || piece == 'p' ? 5 : 2)) return false;
+                        if (!saved && count > (piece == 'P' || piece == 'p' ? 5 : 2)) return false;
                         if (!xiangqiSquare(piece, column, row)) return false;
                     } else if ((piece == 'P' || piece == 'p') && (row == 0 || row == 7 || count > 8)) return false;
                     column++;

@@ -56,7 +56,7 @@ public class AltarRecipeCategory implements IRecipeCategory<RecipeHolder<AltarRe
         powerDraw.draw(graphics, 90, 50);
         graphics.pose().popMatrix();
 
-        String powerText = "×%.2f".formatted(recipe.getPower());
+        String powerText = recipe.cost().full() ? "100%" : "×%.2f".formatted(recipe.getPower());
         Component resultText = Component.translatable(
                 "jei.touhou_little_maid.altar_craft.result",
                 AltarRecipeDisplay.description(holder)

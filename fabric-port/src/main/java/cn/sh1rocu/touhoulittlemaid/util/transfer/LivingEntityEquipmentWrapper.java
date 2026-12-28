@@ -121,6 +121,7 @@ public class LivingEntityEquipmentWrapper {
 
         @Override
         protected ItemStack getStack() {
+            if (slot == EquipmentSlot.MAINHAND && entity instanceof EntityMaid maid) return maid.equippedMainHand();
             return entity.getItemBySlot(slot);
         }
 

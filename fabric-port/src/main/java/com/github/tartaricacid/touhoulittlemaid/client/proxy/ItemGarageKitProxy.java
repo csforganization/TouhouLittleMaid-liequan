@@ -5,15 +5,14 @@ import com.github.tartaricacid.touhoulittlemaid.client.resource.pojo.MaidModelIn
 import com.github.tartaricacid.touhoulittlemaid.entity.data.ProfileData;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.item.ItemGarageKit;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacyRecord;
 import com.github.tartaricacid.touhoulittlemaid.util.ParseI18n;
+import com.github.tartaricacid.touhoulittlemaid.util.migrate.EntityTypeUtil;
 import net.minecraft.client.Minecraft;
-import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
-import net.minecraft.resources.Identifier;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.CustomData;
 
@@ -32,19 +31,18 @@ public class ItemGarageKitProxy {
         }
 
         CustomData data = ItemGarageKit.getMaidData(stack);
-        CompoundTag tag = data.copyTag();
+        CompoundTag tag = LegacyRecord.source(data);
 
         MutableComponent prefix = PREFIX.copy();
 
         String entityId = tag.getStringOr(Entity.TAG_ID, EntityMaid.ENTITY_ID.toString());
         // 如果是其他实体，那么不需要显示 model id
         if (!entityId.equals(EntityMaid.ENTITY_ID.toString())) {
-            Identifier parseId = Identifier.parse(entityId);
-            EntityType<?> entityType = BuiltInRegistries.ENTITY_TYPE.getValue(parseId);
-            return prefix.append(entityType.getDescription());
+            return EntityTypeUtil.byString(entityId).map(type -> prefix.append(type.getDescription())).orElse(null);
         }
 
         String modelId = ProfileData.directGetModelId(tag);
+        if (!LegacyRecord.validId(modelId)) return null;
         MaidModelInfo info = CustomPackLoader.MAID_MODELS.getInfo(modelId).orElse(null);
         if (info != null) {
             return prefix.append(ParseI18n.parse(info.getName()));

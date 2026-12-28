@@ -1,6 +1,10 @@
 package com.github.tartaricacid.touhoulittlemaid.crafting;
 
+import net.minecraft.core.component.DataComponents;
+import net.minecraft.world.item.component.BundleContents;
+import net.minecraft.world.item.component.ItemContainerContents;
 import cn.sh1rocu.touhoulittlemaid.util.neoforge.RecipeMatcher;
+import com.github.tartaricacid.touhoulittlemaid.config.ServerConfig;
 import com.github.tartaricacid.touhoulittlemaid.entity.item.EntityBox;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.init.InitEntities;
@@ -26,16 +30,20 @@ import java.util.List;
 public class AltarRecipe implements Recipe<CraftingInput> {
     private final ItemStackTemplate result;
     private final List<Ingredient> ingredients;
-    private final float power;
+    private final AltarPower cost;
     private final Identifier entityType;
     private final String langKey;
 
     public AltarRecipe(List<Ingredient> ingredients, float power, ItemStackTemplate result,
-                       Identifier entityType, String langKey
-    ) {
+                       Identifier entityType, String langKey) {
+        this(ingredients, AltarPower.fixed(power), result, entityType, langKey);
+    }
+
+    public AltarRecipe(List<Ingredient> ingredients, AltarPower power, ItemStackTemplate result,
+                       Identifier entityType, String langKey) {
         this.result = result;
         this.ingredients = ingredients;
-        this.power = power;
+        this.cost = power;
         this.entityType = entityType;
         this.langKey = langKey;
     }
@@ -45,6 +53,10 @@ public class AltarRecipe implements Recipe<CraftingInput> {
         var nonEmptyItems = new ArrayList<ItemStack>(input.ingredientCount());
         for (var item : input.items()) {
             if (!item.isEmpty()) {
+                if (!item.getOrDefault(DataComponents.CONTAINER, ItemContainerContents.EMPTY).equals(ItemContainerContents.EMPTY)
+                        || !item.getOrDefault(DataComponents.BUNDLE_CONTENTS, BundleContents.EMPTY).isEmpty()) {
+                    return false;
+                }
                 nonEmptyItems.add(item);
             }
         }
@@ -146,8 +158,13 @@ public class AltarRecipe implements Recipe<CraftingInput> {
         return ingredients;
     }
 
+    /** 保留旧展示接口。实际结算要按玩家解析，不能把默认上限写回配方。 */
     public float getPower() {
-        return power;
+        return cost.full() ? ServerConfig.playerPowerLimit() : cost.amount();
+    }
+
+    public AltarPower cost() {
+        return cost;
     }
 
     public ItemStackTemplate getResult() {

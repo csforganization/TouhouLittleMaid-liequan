@@ -1,0 +1,25 @@
+{
+  "type": "touhou_little_maid:altar_recipe",
+  "entity": "minecraft:item",
+  "ingredients": [
+    "minecraft:white_wool",
+    "kaleidoscope_cookery:kitchen_shovel",
+    "minecraft:enchanted_golden_apple",
+    "minecraft:netherite_block",
+    "minecraft:nether_star",
+    "minecraft:heavy_core"
+  ],
+  "lang": "jei.touhou_little_maid.altar_craft.item_craft.result",
+  "power": "max",
+  "result": {
+    "id": "touhou_little_maid:scarlet_chef_hat"
+  },
+  "fabric:load_conditions": [
+    {
+      "condition": "fabric:all_mods_loaded",
+      "values": [
+        "kaleidoscope_cookery"
+      ]
+    }
+  ]
+}

@@ -307,7 +307,7 @@ public final class CompatProbe implements ClientModInitializer {
         System.out.println("TLM_COMPAT JEI visible=" + ids.size() + " sync=" + ClientRecipeEvent.ALTAR_RECIPES.size()
                 + " stations=" + stations);
         var synced = ClientRecipeEvent.ALTAR_RECIPES.stream().map(h -> h.id().identifier().toString()).collect(Collectors.toSet());
-        if (recipes.size() != (reloaded ? 52 : 49) || !ids.equals(synced) || ids.contains(RELOAD_ONLY) != reloaded
+        if (recipes.size() != (reloaded ? 57 : 54) || !ids.equals(synced) || ids.contains(RELOAD_ONLY) != reloaded
                 || !ids.containsAll(Set.of("touhou_little_maid:reborn_maid", "touhou_little_maid:spawn_box",
                 "touhou_little_maid:altar_recipe/furnace_backpack", "touhou_little_maid:altar_recipe/tank_backpack",
                 CAMERA))

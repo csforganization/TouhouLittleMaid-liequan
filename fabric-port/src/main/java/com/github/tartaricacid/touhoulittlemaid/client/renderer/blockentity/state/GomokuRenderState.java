@@ -13,5 +13,6 @@ public class GomokuRenderState extends BlockEntityRenderState {
     public Point latestChessPoint = Point.NULL;
     public Statue statue = Statue.IN_PROGRESS;
     public boolean isPlayerTurn;
+    public String winner = "";
     public int chessCounter;
 }

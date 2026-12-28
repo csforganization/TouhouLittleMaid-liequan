@@ -1,6 +1,7 @@
 package com.github.tartaricacid.touhoulittlemaid.mixin.client;
 
 import com.github.tartaricacid.touhoulittlemaid.client.animation.gecko.GeckoUpdateManager;
+import com.github.tartaricacid.touhoulittlemaid.client.renderer.entity.CorrectionTrails;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.RenderContextManager;
 import net.minecraft.client.Camera;
 import net.minecraft.client.DeltaTracker;
@@ -15,6 +16,7 @@ public class LevelExtractorMixin {
     @Inject(at = @At(value = "HEAD"), method = "extract(Lnet/minecraft/client/DeltaTracker;Lnet/minecraft/client/Camera;F)V")
     private void beforeExtractLevel(DeltaTracker deltaTracker, Camera camera, float deltaPartialTick, CallbackInfo ci) {
         RenderContextManager.setRenderingLevel(true);
+        CorrectionTrails.extract(deltaTracker);
     }
 
     @Inject(at = @At(value = "RETURN"), method = "extract(Lnet/minecraft/client/DeltaTracker;Lnet/minecraft/client/Camera;F)V")

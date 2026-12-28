@@ -2,13 +2,12 @@ package com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task;
 
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.server.level.ServerLevel;
-import net.minecraft.world.entity.ai.behavior.Behavior;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.MemoryStatus;
 
 import java.util.Map;
 
-public abstract class MaidCheckRateTask extends Behavior<EntityMaid> {
+public abstract class MaidCheckRateTask extends MaidBehavior {
     private int maxCheckRate = 20;
     private int nextCheckTickCount;
 
@@ -26,10 +25,18 @@ public abstract class MaidCheckRateTask extends Behavior<EntityMaid> {
 
     @Override
     protected boolean checkExtraStartConditions(ServerLevel worldIn, EntityMaid owner) {
-        if (this.nextCheckTickCount > 0) {
-            --this.nextCheckTickCount;
+        return checkRate(owner, 1);
+    }
+
+    protected final boolean checkRate(EntityMaid owner, int elapsed) {
+        if (this.nextCheckTickCount >= elapsed) {
+            this.nextCheckTickCount -= elapsed;
             return false;
         }
+        return restartRate(owner);
+    }
+
+    protected final boolean restartRate(EntityMaid owner) {
         this.nextCheckTickCount = maxCheckRate + owner.getRandom().nextInt(maxCheckRate);
         return true;
     }

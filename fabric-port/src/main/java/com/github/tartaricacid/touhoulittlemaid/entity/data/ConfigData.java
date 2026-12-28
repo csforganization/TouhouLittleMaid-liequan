@@ -12,7 +12,12 @@ import net.minecraft.network.codec.ByteBufCodecs;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.Identifier;
 
-public record ConfigData(long booleanValue, PickType pickupType, float soundFreq) {
+public record ConfigData(long booleanValue, PickType pickupType, float soundFreq, String combatResponsePolicy) {
+    // 保留原服战斗偏好。洌泉的工作和攻击列表独立，不能用客户端上传的设置覆盖此值。
+    public ConfigData(long booleanValue, PickType pickupType, float soundFreq) {
+        this(booleanValue, pickupType, soundFreq, "protect_owner");
+    }
+
     private static final int PICKUP_FLAG = 0;
     private static final int HOME_MODE_FLAG = 1;
     private static final int RIDEABLE_FLAG = 2;
@@ -22,6 +27,11 @@ public record ConfigData(long booleanValue, PickType pickupType, float soundFreq
     private static final int OPEN_DOOR_FLAG = 6;
     private static final int OPEN_FENCE_GATE_FLAG = 7;
     private static final int ACTIVE_CLIMBING_FLAG = 8;
+
+    // 旧版按反向位保存，缺省允许。
+    public boolean tableFoodAllowed() {
+        return !hasFlag(9);
+    }
 
     // Only the options on the settings page belong to its snapshot, not the three shared switches.
     private static final long SUB_CONFIG_FLAGS = (1L << SHOW_BACKPACK_FLAG) | (1L << SHOW_BACK_ITEM_FLAG)
@@ -44,7 +54,8 @@ public record ConfigData(long booleanValue, PickType pickupType, float soundFreq
     private static final Codec<ConfigData> CODEC = RecordCodecBuilder.create(ins -> ins.group(
             Codec.LONG.fieldOf("boolean_value").forGetter(ConfigData::booleanValue),
             PickType.CODEC.fieldOf("pickup_type").forGetter(ConfigData::pickupType),
-            Codec.FLOAT.fieldOf("sound_freq").forGetter(ConfigData::soundFreq)
+            Codec.FLOAT.fieldOf("sound_freq").forGetter(ConfigData::soundFreq),
+            Codec.STRING.optionalFieldOf("combat_response_policy", "protect_owner").forGetter(ConfigData::combatResponsePolicy)
     ).apply(ins, ConfigData::new));
 
     public static final StreamCodec<RegistryFriendlyByteBuf, ConfigData> STREAM_CODEC = StreamCodec.composite(
@@ -65,18 +76,18 @@ public record ConfigData(long booleanValue, PickType pickupType, float soundFreq
     }
 
     public ConfigData {
-        soundFreq = Math.max(0f, Math.min(1f, soundFreq));
+        soundFreq = Float.isFinite(soundFreq) ? Math.clamp(soundFreq, 0f, 1f) : DEFAULT_SOUND_FREQ;
     }
 
     public ConfigData withSubConfig(ConfigData settings) {
         long flags = (booleanValue & ~SUB_CONFIG_FLAGS) | (settings.booleanValue & SUB_CONFIG_FLAGS);
-        return new ConfigData(flags, settings.pickupType, settings.soundFreq);
+        return new ConfigData(flags, settings.pickupType, settings.soundFreq, combatResponsePolicy);
     }
 
     private ConfigData setFlag(int flag, boolean enabled) {
         long mask = 1L << flag;
         long newBooleanValue = enabled ? (booleanValue | mask) : (booleanValue & ~mask);
-        return new ConfigData(newBooleanValue, pickupType, soundFreq);
+        return new ConfigData(newBooleanValue, pickupType, soundFreq, combatResponsePolicy);
     }
 
     private boolean hasFlag(int flag) {
@@ -156,7 +167,7 @@ public record ConfigData(long booleanValue, PickType pickupType, float soundFreq
     }
 
     public ConfigData setPickupType(PickType pickupType) {
-        return new ConfigData(booleanValue, pickupType, soundFreq);
+        return new ConfigData(booleanValue, pickupType, soundFreq, combatResponsePolicy);
     }
 
     public PickType getPickupType() {
@@ -164,6 +175,6 @@ public record ConfigData(long booleanValue, PickType pickupType, float soundFreq
     }
 
     public ConfigData setSoundFreq(float soundFreq) {
-        return new ConfigData(booleanValue, pickupType, soundFreq);
+        return new ConfigData(booleanValue, pickupType, soundFreq, combatResponsePolicy);
     }
 }

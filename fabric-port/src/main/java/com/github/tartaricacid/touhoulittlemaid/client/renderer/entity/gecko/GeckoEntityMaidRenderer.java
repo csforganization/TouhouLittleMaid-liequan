@@ -6,11 +6,17 @@ import com.github.tartaricacid.touhoulittlemaid.client.renderer.entity.state.Ent
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.geckolib3.geo.GeoReplacedEntityRenderer;
 import com.mojang.blaze3d.vertex.PoseStack;
+import net.minecraft.client.renderer.SubmitNodeCollector;
 import net.minecraft.client.renderer.entity.EntityRendererProvider;
 import org.jspecify.annotations.NonNull;
 import org.jspecify.annotations.Nullable;
 
+import java.util.function.BiFunction;
+import java.util.function.Consumer;
+
 public class GeckoEntityMaidRenderer extends GeoReplacedEntityRenderer<EntityMaid, EntityMaidRenderState, GeckoMaidRenderData> {
+    private final int equipmentLayers;
+
     public GeckoEntityMaidRenderer(EntityRendererProvider.Context context) {
         super(context);
 
@@ -19,8 +25,24 @@ public class GeckoEntityMaidRenderer extends GeoReplacedEntityRenderer<EntityMai
         this.addLayer(new GeckoLayerMaidBackpack());
         this.addLayer(new GeckoLayerMaidBackItem());
         this.addLayer(new GeckoLayerMaidBanner(context));
+        equipmentLayers = layerRenderers.size();
 
         AddMaidLayerEvent.GECKO.invoker().post(new AddMaidLayerEvent.Gecko(context, this));
+    }
+
+    public void submitEquipment(EntityMaidRenderState state, PoseStack poses, SubmitNodeCollector collector,
+                                BiFunction<String, Consumer<PoseStack>, Boolean> locators) {
+        var data = new GeckoMaidRenderData();
+        data.externalLocators = locators;
+        // 额外注册的第三方层可能依赖完整的原生模型，只复用已支持外部定位的内置层。
+        for (int i = 0; i < equipmentLayers; i++) {
+            poses.pushPose();
+            try {
+                layerRenderers.get(i).submit(collector, poses, state, data, state.camera);
+            } finally {
+                poses.popPose();
+            }
+        }
     }
 
     @Override

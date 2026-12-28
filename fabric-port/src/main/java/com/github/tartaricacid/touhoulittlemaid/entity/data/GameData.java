@@ -66,7 +66,9 @@ public record GameData(
 
     public GameData withIncreasedWinCount(String gameType) {
         Object2IntArrayMap<String> newWinCounts = new Object2IntArrayMap<>(this.winCounts);
-        newWinCounts.put(gameType, newWinCounts.getOrDefault(gameType, 0) + 1);
+        int wins = newWinCounts.getOrDefault(gameType, 0);
+        if (wins == Integer.MAX_VALUE) return this;
+        newWinCounts.put(gameType, wins + 1);
         return new GameData(newWinCounts, this.gameStatue);
     }
 }

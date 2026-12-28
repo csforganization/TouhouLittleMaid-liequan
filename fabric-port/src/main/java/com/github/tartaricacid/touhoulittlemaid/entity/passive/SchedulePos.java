@@ -1,13 +1,14 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.passive;
 
 import com.github.tartaricacid.touhoulittlemaid.config.subconfig.MaidConfig;
+import com.github.tartaricacid.touhoulittlemaid.game.HanetsukiGame;
 import com.github.tartaricacid.touhoulittlemaid.util.TeleportHelper;
 import com.mojang.serialization.Codec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.RegistryFriendlyByteBuf;
 import net.minecraft.network.codec.StreamCodec;
 import net.minecraft.resources.Identifier;
-import net.minecraft.world.entity.ai.behavior.BehaviorUtils;
+import net.minecraft.world.entity.ai.memory.WalkTarget;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.schedule.Activity;
 import net.minecraft.world.level.storage.ValueInput;
@@ -66,7 +67,7 @@ public final class SchedulePos {
     public void tick(EntityMaid maid) {
         if (maid.tickCount % 40 == 0) {
             this.restrictTo(maid);
-            if (maid.isWithinHome()) {
+            if (maid.isWithinHome() || HanetsukiGame.pauseReturn(maid)) {
                 return;
             }
             if (!maid.canBrainMoving()) {
@@ -77,8 +78,18 @@ public final class SchedulePos {
             if (distanceSqr > (minTeleportDistance * minTeleportDistance) && !this.sameWithRestrictCenter(maid)) {
                 teleport(maid);
             } else {
-                BehaviorUtils.setWalkAndLookTargetMemories(maid, maid.getHomePosition(), 0.7f, 3);
+                walkHome(maid);
             }
+        }
+    }
+
+    /** 返家只导航。把家园中心写入 LOOK_TARGET 会让已到达的女仆盯着脚下。 */
+    public void walkHome(EntityMaid maid) {
+        if (HanetsukiGame.onCourt(maid)) return;
+        var center = maid.getHomePosition();
+        int stop = Math.clamp(maid.getHomeRadius() - 1, 0, 3);
+        if (maid.blockPosition().distManhattan(center) > stop) {
+            maid.getBrain().setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(center, 0.7f, stop));
         }
     }
 
@@ -96,9 +107,14 @@ public final class SchedulePos {
         child.read("Work", BlockPos.CODEC).ifPresent(pos -> this.workPos = pos);
         child.read("Idle", BlockPos.CODEC).ifPresent(pos -> this.idlePos = pos);
         child.read("Sleep", BlockPos.CODEC).ifPresent(pos -> this.sleepPos = pos);
-        child.read("Dimension", Codec.STRING).ifPresent(dim -> this.dimension = Identifier.parse(dim));
+        child.read("Dimension", Codec.STRING).map(Identifier::tryParse).ifPresent(dim -> this.dimension = dim);
         child.read("Configured", Codec.BOOL).ifPresent(cfg -> this.configured = cfg);
-        this.restrictTo(maid);
+        if (maid.hasHome()) {
+            this.restrictTo(maid);
+        } else if (!maid.getHomePosition().equals(BlockPos.ZERO)) {
+            // 旧铃铛等只关了开关。修正遗留范围，同时保留玩家主动设置的待命。
+            maid.setHomeModeEnable(false);
+        }
     }
 
     public void restrictTo(EntityMaid maid) {
@@ -158,8 +174,11 @@ public final class SchedulePos {
     /** 菜单和跟随工具共用的切换入口。拒绝时保留原模式、日程点和活动范围。 */
     public HomeChange changeHomeMode(EntityMaid maid, boolean enable) {
         if (!enable) {
-            maid.setHomeTo(BlockPos.ZERO, MaidConfig.MAID_NON_HOME_RANGE.get());
             maid.setHomeModeEnable(false);
+            maid.setStandby(false);
+            maid.getNavigation().stop();
+            maid.getBrain().eraseMemory(MemoryModuleType.WALK_TARGET);
+            maid.getBrain().eraseMemory(MemoryModuleType.PATH);
             return HomeChange.SUCCESS;
         }
         if (this.configured) {

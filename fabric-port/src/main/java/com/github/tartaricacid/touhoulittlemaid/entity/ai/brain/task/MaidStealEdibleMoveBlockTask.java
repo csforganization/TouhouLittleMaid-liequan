@@ -6,8 +6,9 @@ import com.github.tartaricacid.touhoulittlemaid.entity.ai.edible.MaidEdibleBlock
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.edible.MaidEdibleBlockManager;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.MaidPathFindingBFS;
+import com.github.tartaricacid.touhoulittlemaid.entity.task.cooking.CookingWork;
+import com.github.tartaricacid.touhoulittlemaid.game.HanetsukiGame;
 import com.github.tartaricacid.touhoulittlemaid.init.InitBrains;
-import com.github.tartaricacid.touhoulittlemaid.init.InitEntities;
 import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
 import net.minecraft.core.BlockPos;
 import net.minecraft.server.level.ServerLevel;
@@ -15,8 +16,6 @@ import net.minecraft.util.VisibleForDebug;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.levelgen.structure.BoundingBox;
-import org.jetbrains.annotations.NotNull;
 
 import javax.annotation.Nullable;
 import java.util.Optional;
@@ -30,10 +29,6 @@ public class MaidStealEdibleMoveBlockTask extends MaidMoveToBlockTask {
      * 当搜索成功后，女仆下一次偷吃的检查间隔
      */
     private static final int NEXT_CHECK_TICK_COUNT = 45 * 20;
-    /**
-     * 检查方块可达性的范围，默认检查寻路点周围 3x3x3 范围内的方块的可达性
-     */
-    private static final BoundingBox CHECK_RANGE = new BoundingBox(-1, -1, -1, 1, 1, 1);
     /**
      * 仅供开发调试，用来缩短女仆偷吃方块的冷却时间
      */
@@ -52,10 +47,13 @@ public class MaidStealEdibleMoveBlockTask extends MaidMoveToBlockTask {
 
     @Override
     protected boolean checkExtraStartConditions(ServerLevel worldIn, EntityMaid owner) {
+        if (!owner.getConfigManager().tableFoodAllowed() || owner.getItemManager().preparingAction()) return false;
         if (DEBUG) {
             return true;
         }
-        return super.checkExtraStartConditions(worldIn, owner);
+        // 刚生成或跳下台阶时地面导航尚不能接单。落稳再出发，避免白白等完一次点心间隔。
+        return owner.onGround() && !owner.getItemManager().collectingLiquid() && !HanetsukiGame.ready(owner) && !CookingWork.working(owner)
+                && super.checkExtraStartConditions(worldIn, owner);
     }
 
     @Override
@@ -74,7 +72,11 @@ public class MaidStealEdibleMoveBlockTask extends MaidMoveToBlockTask {
                     if (edibleBlock.canPlaceAsFood(maid, stack, i)) {
                         this.placedStack = stack;
                         maid.getBrain().setMemory(this.action, MaidEdibleBlockAction.TRY_PLACE);
-                        this.searchForDestination(worldIn, maid, MaidBlockTarget.Kind.EDIBLE);
+                        try {
+                            this.searchForDestination(worldIn, maid, MaidBlockTarget.Kind.EDIBLE);
+                        } finally {
+                            this.placedStack = null;
+                        }
                         return;
                     }
                 }
@@ -113,17 +115,14 @@ public class MaidStealEdibleMoveBlockTask extends MaidMoveToBlockTask {
     }
 
     @Override
-    protected boolean checkPathReach(EntityMaid maid, MaidPathFindingBFS pathFinding, BlockPos pos) {
-        for (int x = CHECK_RANGE.minX(); x <= CHECK_RANGE.maxX(); x++) {
-            for (int y = CHECK_RANGE.minY(); y <= CHECK_RANGE.maxY(); y++) {
-                for (int z = CHECK_RANGE.minZ(); z <= CHECK_RANGE.maxZ(); z++) {
-                    if (pathFinding.canPathReach(pos.offset(x, y, z))) {
-                        return true;
-                    }
-                }
-            }
-        }
-        return false;
+    protected boolean withinReach(EntityMaid maid, BlockPos pos) {
+        return MaidBlockTarget.inReach(maid, pos, 2);
+    }
+
+    @Nullable
+    @Override
+    protected BlockPos destination(EntityMaid maid, MaidPathFindingBFS paths, BlockPos pos) {
+        return MaidBlockTarget.approach(maid, paths, pos, 2);
     }
 
     @Override
@@ -134,6 +133,6 @@ public class MaidStealEdibleMoveBlockTask extends MaidMoveToBlockTask {
 
     @Override
     protected void setNextCheckTickCount(int nextCheckTickCount) {
-        super.setNextCheckTickCount(NEXT_CHECK_TICK_COUNT);
+        super.setNextCheckTickCount(NEXT_CHECK_TICK_COUNT + nextCheckTickCount);
     }
 }

@@ -24,7 +24,8 @@ public class PackInfoButton extends FlatColorButton {
     public PackInfoButton(int pX, int pY, DownloadInfo info, OnPress onPress) {
         super(pX, pY, 268, 46, Component.empty(), onPress);
         this.info = info;
-        this.setTooltips(Lists.newArrayList(getI18nFormatDesc(info.getDesc()), getI18nFormatLicense(info.getLicense())));
+        this.setTooltips(Lists.newArrayList(Component.translatable(info.getName()), getI18nFormatAuthor(info.getAuthor()),
+                getI18nFormatDesc(info.getDesc()), getI18nFormatLicense(info.getLicense())));
     }
 
     @Override
@@ -46,7 +47,7 @@ public class PackInfoButton extends FlatColorButton {
 
         // 绘制需要更新的提示
         if (info.getStatus() == DownloadStatus.NEED_UPDATE) {
-            GuiTools.guiBlit(graphics, BG, this.getX() + 240, this.getY() + 15, 48, 16, 16, 16);
+            GuiTools.guiBlit(graphics, BG, this.getX() + width - 28, this.getY() + 15, 48, 16, 16, 16);
         }
 
         // 悬浮或者选中时，显示为蓝色
@@ -95,12 +96,23 @@ public class PackInfoButton extends FlatColorButton {
         int startX = this.getX() + 50;
         int startY = this.getY() + 4;
 
-        MutableComponent packName = Component.translatable(info.getName());
-        graphics.text(font, packName, startX, startY, 0xFFFFFFFF);
-        graphics.text(font, getI18nFormatFileVersion(info.getVersion()), startX + 5 + font.width(packName), startY, 0xFF55FF55);
-        graphics.text(font, getI18nFormatFileSize(info.getFormatFileSize()), startX, startY + 10, 0xFFFFAA00);
-        graphics.text(font, getI18nFormatAuthor(info.getAuthor()), startX, startY + 20, 0xFF55FFFF);
-        graphics.text(font, getI18nFormatFileTime(info.getFormatData()), startX, startY + 30, 0xFFAAAAAA);
+        int available = width - 55 - (info.getStatus() == DownloadStatus.NEED_UPDATE ? 23 : 0);
+        String version = getI18nFormatFileVersion(info.getVersion());
+        int versionWidth = font.width(version);
+        boolean drawVersion = versionWidth < available / 2;
+        String title = fit(font, Component.translatable(info.getName()).getString(), available - (drawVersion ? versionWidth + 5 : 0));
+        graphics.text(font, title, startX, startY, 0xFFFFFFFF);
+        if (drawVersion) graphics.text(font, version, startX + 5 + font.width(title), startY, 0xFF55FF55);
+        graphics.text(font, fit(font, getI18nFormatFileSize(info.getFormatFileSize()).getString(), available), startX, startY + 10, 0xFFFFAA00);
+        graphics.text(font, fit(font, getI18nFormatAuthor(info.getAuthor()).getString(), available), startX, startY + 20, 0xFF55FFFF);
+        String time = getI18nFormatFileTime(info.getFormatData()).getString();
+        if (font.width(time) > available) time = info.getFormatData();
+        graphics.text(font, fit(font, time, available), startX, startY + 30, 0xFFAAAAAA);
+    }
+
+    private static String fit(Font font, String text, int width) {
+        if (font.width(text) <= width) return text;
+        return font.plainSubstrByWidth(text, width - font.width("…")) + "…";
     }
 
     private String getI18nFormatFileVersion(String version) {

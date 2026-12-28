@@ -2,6 +2,7 @@ package com.github.tartaricacid.touhoulittlemaid.api.block;
 
 import com.github.tartaricacid.touhoulittlemaid.datagen.tag.TagBlock;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import com.github.tartaricacid.touhoulittlemaid.entity.passive.WorkHand;
 import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
 import net.fabricmc.fabric.api.transfer.v1.transaction.Transaction;
 import net.minecraft.core.BlockPos;
@@ -119,11 +120,14 @@ public interface IMaidEdibleBlock {
         var slot = maid.getAvailableInv(true).getSlot(slotIndex);
         ItemVariant food = ItemVariant.of(stack);
         try (Transaction tx = Transaction.openOuter()) {
-            if (slot.extract(food, 1, tx) != 1 || !maid.placeItemBlock(pos, food.toStack())) {
-                return false;
+            if (slot.extract(food, 1, tx) != 1) return false;
+            var held = food.toStack();
+            try (var hand = WorkHand.hold(maid, held)) {
+                if (!maid.placeItemBlock(pos, held)) return false;
+                tx.commit();
+                hand.show();
+                return true;
             }
-            tx.commit();
-            return true;
         }
     }
 }

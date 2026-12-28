@@ -3,6 +3,7 @@ package com.github.tartaricacid.touhoulittlemaid.client.init;
 import com.github.tartaricacid.touhoulittlemaid.client.animation.gecko.AnimationRegister;
 import com.github.tartaricacid.touhoulittlemaid.client.event.ShowOptifineScreen;
 import com.github.tartaricacid.touhoulittlemaid.client.overlay.BroomTipsOverlay;
+import com.github.tartaricacid.touhoulittlemaid.client.overlay.GoheiCooldownOverlay;
 import com.github.tartaricacid.touhoulittlemaid.client.overlay.MaidTipsOverlay;
 import com.github.tartaricacid.touhoulittlemaid.client.overlay.ShowPowerOverlay;
 import com.github.tartaricacid.touhoulittlemaid.compat.embeddium.EmbeddiumCompat;
@@ -13,6 +14,7 @@ import com.github.tartaricacid.touhoulittlemaid.compat.patpat.PatPatCompat;
 import com.github.tartaricacid.touhoulittlemaid.compat.ponder.PonderCompat;
 import com.github.tartaricacid.touhoulittlemaid.compat.simplehats.SimpleHatsCompat;
 import com.github.tartaricacid.touhoulittlemaid.compat.sodium.SodiumCompat;
+import net.fabricmc.fabric.api.client.rendering.v1.ExtractItemDecorationsCallback;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.HudElementRegistry;
 import net.fabricmc.fabric.api.client.rendering.v1.hud.VanillaHudElements;
 
@@ -39,6 +41,8 @@ public class ClientSetupEvent {
     public static void onRegisterGuiLayers() {
         HudElementRegistry.attachElementBefore(VanillaHudElements.CROSSHAIR, modLoc("tlm_maid_tips"), MaidTipsOverlay.INSTANCE);
         HudElementRegistry.attachElementBefore(VanillaHudElements.CROSSHAIR, modLoc("tlm_broom_tips"), BroomTipsOverlay.INSTANCE);
+        HudElementRegistry.attachElementAfter(VanillaHudElements.CROSSHAIR, modLoc("tlm_gohei_cooldown"), GoheiCooldownOverlay.INSTANCE);
+        ExtractItemDecorationsCallback.EVENT.register(GoheiCooldownOverlay.INSTANCE);
         HudElementRegistry.attachElementBefore(VanillaHudElements.HOTBAR, modLoc("tlm_show_power"), ShowPowerOverlay.INSTANCE);
     }
 }

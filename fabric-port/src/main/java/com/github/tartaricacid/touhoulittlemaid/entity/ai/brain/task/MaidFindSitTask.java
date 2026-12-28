@@ -1,5 +1,6 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task;
 
+import com.github.tartaricacid.touhoulittlemaid.entity.ai.fishing.FishingTypeManager;
 import com.github.tartaricacid.touhoulittlemaid.entity.item.EntityChair;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.google.common.collect.ImmutableMap;
@@ -9,12 +10,13 @@ import net.minecraft.world.entity.ai.behavior.BehaviorUtils;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.MemoryStatus;
 import net.minecraft.world.entity.ai.memory.NearestVisibleLivingEntities;
-import net.minecraft.world.entity.vehicle.boat.Boat;
+import net.minecraft.world.entity.vehicle.boat.AbstractBoat;
+
+import javax.annotation.Nullable;
 
 public class MaidFindSitTask extends MaidCheckRateTask {
     private static final int MAX_DELAY_TIME = 12;
     private final float speedModifier;
-    private Entity sitEntity = null;
     private long chatBubbleKey = -1;
 
     public MaidFindSitTask(float speedModifier) {
@@ -25,46 +27,46 @@ public class MaidFindSitTask extends MaidCheckRateTask {
     }
 
     @Override
-    protected boolean checkExtraStartConditions(ServerLevel worldIn, EntityMaid owner) {
-        return super.checkExtraStartConditions(worldIn, owner) && owner.getVehicle() == null;
+    protected boolean checkExtraStartConditions(ServerLevel level, EntityMaid maid) {
+        return super.checkExtraStartConditions(level, maid) && maid.canBrainMoving()
+                && !maid.guiOpening && FishingTypeManager.isFishingRod(maid.getMainHandItem());
     }
 
     @Override
-    protected void start(ServerLevel worldIn, EntityMaid maid, long gameTimeIn) {
-        this.sitEntity = null;
-        this.getEntities(maid)
-                .find(e -> filterEntity(maid, e))
-                .findFirst()
-                .ifPresentOrElse(entity -> {
-                    this.sitEntity = entity;
-                    BehaviorUtils.setWalkAndLookTargetMemories(maid, this.sitEntity, this.speedModifier, 0);
-                }, () -> {
-                    String langKey = "chat_bubble.touhou_little_maid.inner.fishing.no_sit";
-                    this.chatBubbleKey = maid.getChatBubbleManager().addTextChatBubbleIfTimeout(langKey, this.chatBubbleKey);
-                });
+    protected void start(ServerLevel level, EntityMaid maid, long time) {
+        Entity seat = findSeat(level, maid);
+        if (seat == null) {
+            String key = "chat_bubble.touhou_little_maid.inner.fishing.no_sit";
+            chatBubbleKey = maid.getChatBubbleManager().addTextChatBubbleIfTimeout(key, chatBubbleKey);
+        } else if (seat.closerThan(maid, 2)) {
+            if (seat.getPassengers().isEmpty() && maid.hasLineOfSight(seat)) maid.startRiding(seat);
+        } else {
+            BehaviorUtils.setWalkAndLookTargetMemories(maid, seat, speedModifier, 1);
+        }
+    }
 
-        if (sitEntity != null && sitEntity.isAlive() && sitEntity.closerThan(maid, 2)) {
-            if (sitEntity.getPassengers().isEmpty()) {
-                maid.startRiding(this.sitEntity, true, true);
+    @Nullable
+    private static Entity findSeat(ServerLevel level, EntityMaid maid) {
+        // 椅子已在生物感知列表中。只有无可用椅子时，才在工作范围内单独查询非生物的船和竹筏。
+        var visible = maid.getBrain().getMemory(MemoryModuleType.NEAREST_VISIBLE_LIVING_ENTITIES)
+                .orElse(NearestVisibleLivingEntities.empty());
+        var chair = visible.findClosest(entity -> entity instanceof EntityChair seat && seat.isTameableCanRide()
+                && available(maid, seat));
+        if (chair.isPresent()) return chair.get();
+        AbstractBoat nearest = null;
+        double best = Double.MAX_VALUE;
+        for (var boat : level.getEntitiesOfClass(AbstractBoat.class, maid.searchDimension())) {
+            double distance = maid.distanceToSqr(boat);
+            if (distance < best && available(maid, boat) && !boat.isUnderWater() && maid.hasLineOfSight(boat)) {
+                nearest = boat;
+                best = distance;
             }
-            this.sitEntity = null;
         }
+        return nearest;
     }
 
-    private boolean filterEntity(EntityMaid maid, Entity entity) {
-        if (!entity.isAlive()) {
-            return false;
-        }
-        if (!maid.isWithinHome(entity.blockPosition())) {
-            return false;
-        }
-        if (!entity.getPassengers().isEmpty()) {
-            return false;
-        }
-        return entity instanceof EntityChair || entity instanceof Boat;
-    }
-
-    private NearestVisibleLivingEntities getEntities(EntityMaid maid) {
-        return maid.getBrain().getMemory(MemoryModuleType.NEAREST_VISIBLE_LIVING_ENTITIES).orElse(NearestVisibleLivingEntities.empty());
+    private static boolean available(EntityMaid maid, Entity seat) {
+        return seat.isAlive() && seat.level() == maid.level() && !seat.isPassenger() && seat.getPassengers().isEmpty()
+                && maid.isWithinHome(seat.blockPosition()) && maid.level().getWorldBorder().isWithinBounds(seat.blockPosition());
     }
 }

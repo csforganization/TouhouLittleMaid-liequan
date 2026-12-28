@@ -132,6 +132,7 @@ public class ItemChair extends Item {
         chair.setTameableCanRide(data.canRide());
         chair.setNoGravity(data.isNoGravity());
         chair.setOwner(player);
+        chair.loadStoredFields(stack);
 
         float wrapped = Mth.wrapDegrees(rotation - 180.0F);
         float yaw = Mth.floor(wrapped / 45.0F + 0.5) * 45.0F;

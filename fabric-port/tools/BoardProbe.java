@@ -17,6 +17,10 @@ import com.github.tartaricacid.touhoulittlemaid.network.message.*;
 import com.google.gson.Gson;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.events.ContainerEventHandler;
+import net.minecraft.client.gui.components.Button;
+import net.minecraft.client.gui.screens.dialog.MultiButtonDialogScreen;
+import net.minecraft.client.input.MouseButtonInfo;
 import net.minecraft.client.gui.screens.inventory.InventoryScreen;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
@@ -50,6 +54,13 @@ final class BoardProbe implements SessionProbe.Scenario {
                 }
             });
             observing = true;
+        }
+    }
+
+    private static void collect(ContainerEventHandler widget, java.util.List<Button> buttons) {
+        for (var child : widget.children()) {
+            if (child instanceof Button button) buttons.add(button);
+            if (child instanceof ContainerEventHandler panel) collect(panel, buttons);
         }
     }
 
@@ -131,12 +142,24 @@ final class BoardProbe implements SessionProbe.Scenario {
                 var state = hand.get(InitDataComponent.BOARD_STATE);
                 if (!(state == null ? "-" : state.data().replace(' ', '_')).equals(args[2])) return;
             }
-            case "CLICK" -> {
+            case "RESIGN" -> {
+                if (!(mc.gui.screen() instanceof MultiButtonDialogScreen screen)) return;
+                var buttons = new ArrayList<Button>();
+                collect(screen, buttons);
+                var label = Component.translatable("panel.touhou_little_maid.match.resign").getString();
+                buttons.stream().filter(b -> b.getMessage().getString().equals(label)).findFirst().orElseThrow()
+                        .onPress(new MouseButtonInfo(0, 0));
+            }
+            case "CLICK", "SEAT" -> {
                 if (mc.gui.screen() != null) return;
+                boolean shift = args[0].equals("SEAT");
+                mc.options.keyShift.setDown(shift);
+                if (mc.player.isShiftKeyDown() != shift) return;
                 var hit = new Vec3(Double.parseDouble(args[1]), Double.parseDouble(args[2]), Double.parseDouble(args[3]));
                 var pos = BlockPos.containing(hit.x, hit.y - 0.001, hit.z);
                 if (mc.level.isEmptyBlock(pos)) return;
                 mc.gameMode.useItemOn(mc.player, InteractionHand.MAIN_HAND, new BlockHitResult(hit, Direction.UP, pos, false));
+                mc.options.keyShift.setDown(false);
             }
             case "VIEW" -> {
                 var now = view(mc, new BlockPos(Integer.parseInt(args[1]), 80, 8));

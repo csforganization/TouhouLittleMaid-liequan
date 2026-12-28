@@ -4,20 +4,18 @@ import com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil;
 import com.github.tartaricacid.touhoulittlemaid.api.task.FunctionCallSwitchResult;
 import com.github.tartaricacid.touhoulittlemaid.api.task.IMaidTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidCollectHoneyTask;
+import com.github.tartaricacid.touhoulittlemaid.entity.backpack.data.WorkInventory;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.init.InitSounds;
-import com.github.tartaricacid.touhoulittlemaid.util.ItemsUtil;
 import com.github.tartaricacid.touhoulittlemaid.util.SoundUtil;
 import com.github.tartaricacid.touhoulittlemaid.util.TaskEquipUtil;
 import com.google.common.collect.Lists;
 import com.mojang.datafixers.util.Pair;
-import net.fabricmc.fabric.api.tag.convention.v2.ConventionalItemTags;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.ai.behavior.BehaviorControl;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.ShearsItem;
 
 import javax.annotation.Nullable;
 import java.util.List;
@@ -54,21 +52,20 @@ public class TaskHoney implements IMaidTask {
     }
 
     private boolean hasBottle(EntityMaid maid) {
-        return ItemsUtil.isStackIn(maid.getAvailableInv(false), stack -> stack.is(Items.GLASS_BOTTLE));
+        return WorkInventory.hasSupply(maid, maid.getAvailableInv(false), stack -> stack.is(Items.GLASS_BOTTLE));
     }
 
     private boolean hasShears(EntityMaid maid) {
-        return maid.getMainHandItem().getItem() /*.canPerformAction(ItemAbilities.SHEARS_HARVEST)*/ instanceof ShearsItem
-                || maid.getMainHandItem().is(ConventionalItemTags.SHEAR_TOOLS);
+        return WorkInventory.hasSupply(maid, maid.getAvailableInv(true), TaskEquipUtil::shears);
     }
 
     @Override
     public FunctionCallSwitchResult onFunctionCallSwitch(EntityMaid maid) {
         // 优先将剪刀放入主手
-        if (hasShears(maid)) {
+        if (TaskEquipUtil.shears(maid.getMainHandItem()) || TaskEquipUtil.shears(maid.getOffhandItem())) {
             return FunctionCallSwitchResult.NO_CHANGE;
         }
-        if (TaskEquipUtil.tryEquipFromBackpack(maid, item -> item.is(ConventionalItemTags.SHEAR_TOOLS) || item.getItem() instanceof ShearsItem /*item.canPerformAction(ItemAbilities.SHEARS_HARVEST)*/)) {
+        if (TaskEquipUtil.tryEquipFromBackpack(maid, TaskEquipUtil::shears)) {
             return FunctionCallSwitchResult.OK;
         }
         // 若无剪刀，但有玻璃瓶则允许仅用瓶子进行部分功能（部分成功）

@@ -45,7 +45,7 @@ public class GeckoLayerMaidBanner implements GeoLayerRenderer<EntityMaidRenderSt
     public void submit(SubmitNodeCollector submitNode, PoseStack poseStack, EntityMaidRenderState state,
                        GeckoMaidRenderData data, CameraRenderState camera) {
         if (state.backBanner != null) {
-            data.modelState.visitLocatorGroup(GeoLocatorType.BACKPACK, poseStack, locator -> {
+            data.visit(GeoLocatorType.BACKPACK, poseStack, locator -> {
                 locator.translate(0, 0.75, 0.3);
                 locator.scale(0.65F, -0.65F, -0.65F);
                 locator.mulPose(Axis.YN.rotationDegrees(180));

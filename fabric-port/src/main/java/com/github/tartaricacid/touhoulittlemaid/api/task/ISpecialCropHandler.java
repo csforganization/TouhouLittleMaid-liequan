@@ -33,20 +33,18 @@ public interface ISpecialCropHandler {
      *                      否则是类似于右键收获
      */
     default void harvest(EntityMaid maid, BlockPos cropPos, BlockState cropState, boolean isDestroyMode) {
+        if (!maid.level.isLoaded(cropPos) || maid.level.getBlockState(cropPos) != cropState) return;
         if (isDestroyMode) {
             maid.destroyBlock(cropPos);
         } else if (cropState.getBlock() instanceof CropBlockAccessor crop) {
+            var age = crop.tlmAgeProperty();
+            if (!cropState.hasProperty(age)) return;
+            var replanted = cropState.setValue(age, age.getPossibleValues().getFirst());
+            if (replanted == cropState) return;
             BlockEntity blockEntity = cropState.hasBlockEntity() ? maid.level.getBlockEntity(cropPos) : null;
+            if (!maid.level.setBlock(cropPos, replanted, Block.UPDATE_ALL)) return;
             maid.dropResourcesToMaidInv(cropState, maid.level, cropPos, blockEntity, maid.getMainHandItem());
             maid.level.levelEvent(LevelEvent.PARTICLES_DESTROY_BLOCK, cropPos, Block.getId(cropState));
-            // 直接设置 Age 为 0
-            if (cropState.hasProperty(crop.tlmAgeProperty())) {
-                try {
-                    cropState = cropState.trySetValue(crop.tlmAgeProperty(), 0);
-                } catch (IllegalArgumentException ignore) {
-                }
-            }
-            maid.level.setBlock(cropPos, cropState, Block.UPDATE_ALL);
             maid.level.gameEvent(maid, GameEvent.BLOCK_CHANGE, cropPos);
         }
     }

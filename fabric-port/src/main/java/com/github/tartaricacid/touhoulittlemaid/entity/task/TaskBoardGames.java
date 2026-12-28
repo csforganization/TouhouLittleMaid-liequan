@@ -1,5 +1,7 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.task;
 
+import com.github.tartaricacid.touhoulittlemaid.game.HanetsukiGame;
+import com.github.tartaricacid.touhoulittlemaid.game.MaidHanetsukiTask;
 import com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil;
 import com.github.tartaricacid.touhoulittlemaid.api.task.IMaidTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidBoardGameTask;
@@ -8,7 +10,6 @@ import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.init.InitItems;
 import com.github.tartaricacid.touhoulittlemaid.init.InitSounds;
 import com.github.tartaricacid.touhoulittlemaid.util.SoundUtil;
-import com.google.common.collect.Lists;
 import com.mojang.datafixers.util.Pair;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
@@ -39,17 +40,26 @@ public class TaskBoardGames implements IMaidTask {
 
     @Override
     public List<Pair<Integer, BehaviorControl<? super EntityMaid>>> createBrainTasks(EntityMaid maid) {
-        Pair<Integer, BehaviorControl<? super EntityMaid>> boardGame = Pair.of(5, new MaidBoardGameTask(0.6f, 2));
-        return Lists.newArrayList(boardGame);
+        return List.of(Pair.of(5, new MaidHanetsukiTask()), Pair.of(5, new MaidBoardGameTask(0.6f, 2)));
+    }
+
+    @Override
+    public boolean enableLookAndRandomWalk(EntityMaid maid) {
+        return !HanetsukiGame.holdsRacket(maid);
+    }
+
+    @Override
+    public boolean enableEating(EntityMaid maid) {
+        return !HanetsukiGame.holdsRacket(maid);
     }
 
     @Override
     public boolean canSitInJoy(EntityMaid maid, String joyType) {
-        return Type.GOMOKU.getTypeName().equals(joyType);
+        return !HanetsukiGame.holdsRacket(maid) && Type.GOMOKU.getTypeName().equals(joyType);
     }
 
     @Override
     public String getMaidActionSummary() {
-        return "Play gomuku/Chess/Xiangqi with user";
+        return "Play Gomoku, chess, Xiangqi or Hanetsuki with the player";
     }
 }

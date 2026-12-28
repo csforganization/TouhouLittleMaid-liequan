@@ -6,14 +6,12 @@ import com.github.tartaricacid.touhoulittlemaid.config.subconfig.ChairConfig;
 import com.github.tartaricacid.touhoulittlemaid.config.subconfig.MaidConfig;
 import com.github.tartaricacid.touhoulittlemaid.config.subconfig.MiscConfig;
 import com.github.tartaricacid.touhoulittlemaid.config.subconfig.RenderConfig;
-import com.github.tartaricacid.touhoulittlemaid.config.subconfig.VanillaConfig;
 import com.github.tartaricacid.touhoulittlemaid.event.MaidMealRegConfigEvent;
 import com.google.common.collect.Lists;
 import me.shedaniel.clothconfig2.api.ConfigBuilder;
 import me.shedaniel.clothconfig2.api.ConfigCategory;
 import me.shedaniel.clothconfig2.api.ConfigEntryBuilder;
 import net.minecraft.network.chat.Component;
-import net.neoforged.neoforge.common.ModConfigSpec;
 
 import java.util.ArrayList;
 import java.util.Arrays;
@@ -28,7 +26,6 @@ public class MenuIntegration {
         maidConfig(root, entryBuilder);
         chairConfig(root, entryBuilder);
         miscConfig(root, entryBuilder);
-        vanillaConfig(root, entryBuilder);
         renderConfig(root, entryBuilder);
         GlobalAIIntegration.aiChat(root, entryBuilder);
         AddClothConfigEvent.CALLBACK.invoker().post(new AddClothConfigEvent(root, entryBuilder));
@@ -39,6 +36,7 @@ public class MenuIntegration {
     private static void maidConfig(ConfigBuilder root, ConfigEntryBuilder entryBuilder) {
         ConfigCategory maid = root.getOrCreateCategory(Component.translatable("entity.touhou_little_maid.maid"));
 
+        AdminConfigScreen.addShortcut(maid);
         maid.addEntry(entryBuilder.startIntSlider(Component.translatable("config.touhou_little_maid.maid.global_maid_sound_frequency"), MaidConfig.GLOBAL_MAID_SOUND_FREQUENCY.get(), 0, 100)
                 .setDefaultValue(100).setTooltip(Component.translatable("config.touhou_little_maid.maid.global_maid_sound_frequency.tooltip"))
                 .setSaveConsumer(i -> {
@@ -419,24 +417,6 @@ public class MenuIntegration {
                 .setSaveConsumer(s -> {
                     MiscConfig.INVULNERABLE_PARTICLE_EFFECT.set(s);
                     MiscConfig.INVULNERABLE_PARTICLE_EFFECT.save();
-                }).build());
-    }
-
-    private static void vanillaConfig(ConfigBuilder root, ConfigEntryBuilder builder) {
-        ConfigCategory category = root.getOrCreateCategory(Component.translatable(VanillaConfig.CATEGORY));
-        vanillaToggle(category, builder, "replace_slime_model", VanillaConfig.REPLACE_SLIME_MODEL);
-        vanillaToggle(category, builder, "replace_xp_texture", VanillaConfig.REPLACE_XP_TEXTURE);
-        vanillaToggle(category, builder, "replace_totem_texture", VanillaConfig.REPLACE_TOTEM_TEXTURE);
-        vanillaToggle(category, builder, "replace_xp_bottle_texture", VanillaConfig.REPLACE_XP_BOTTLE_TEXTURE);
-    }
-
-    private static void vanillaToggle(ConfigCategory category, ConfigEntryBuilder builder, String name, ModConfigSpec.BooleanValue option) {
-        String key = VanillaConfig.CATEGORY + "." + name;
-        category.addEntry(builder.startBooleanToggle(Component.translatable(key), option.get())
-                .setDefaultValue(option.getDefault()).setTooltip(Component.translatable(key + ".tooltip"))
-                .setSaveConsumer(value -> {
-                    option.set(value);
-                    option.save();
                 }).build());
     }
 

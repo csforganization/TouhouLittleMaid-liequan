@@ -99,9 +99,14 @@ def honey(game):
     reset_pos(game, meal=0)
     tick(game)
     block(game, HIVE, EMPTY)
-    check_items(game, honey_bottle=0, glass_bottle=1)
+    # A collector must reserve her own product even when the work meal is due.
+    check_items(game, honey_bottle=1, glass_bottle=0)
+    game.command(f'item replace entity {MAID} weapon.offhand with bread', 'Replaced a slot')
+    reset_pos(game, meal=0)
+    tick(game)
+    check_items(game, honey_bottle=1, glass_bottle=0, bread=0)
     require(int(entity_data(game, 'FavorabilityManagerCounter.WorkMeal')) > 0, 'Meal cooldown did not restart')
-    report('PASS: one bottle filled, then drunk as a work meal without refilling the hive')
+    report('PASS: collector kept her honey, ate the other food and restarted the meal cooldown')
 
     equip(game, 'shears')
     for use in (1, 2):
@@ -116,7 +121,7 @@ def honey(game):
     place(game, HIVE, FULL)
     pack(game, *([STONE] * 12))
     for main, off, combs in [('shears', 'honeycomb 62', 62), ('shears', 'honeycomb 64', 64),
-                             ('glass_bottle', 'stone 64', 0), ('glass_bottle 2', 'stone 64', 0)]:
+                             ('glass_bottle 2', 'stone 64', 0)]:
         equip(game, main, off)
         reset_pos(game)
         before = stock(game)
@@ -124,6 +129,14 @@ def honey(game):
         block(game, HIVE, FULL)
         require(stock(game) == before, 'Capacity failure changed hands or pack')
         check_items(game, honeycomb=combs, honey_bottle=0, stone=768 if combs else 832)
+    # Consuming the last input makes its own hand available for the filled bottle.
+    equip(game, 'glass_bottle', 'stone 64')
+    reset_pos(game)
+    tick(game)
+    block(game, HIVE, EMPTY)
+    check_items(game, glass_bottle=0, honey_bottle=1, stone=832)
+    require(entity_data(game, 'equipment.mainhand.id') == '"minecraft:honey_bottle"', 'Last bottle not replaced')
+    place(game, HIVE, FULL)
     # Positive control at exactly three remaining spaces, with no empty slots.
     equip(game, 'shears', 'honeycomb 61')
     reset_pos(game)
@@ -131,7 +144,7 @@ def honey(game):
     block(game, HIVE, EMPTY)
     check_items(game, honeycomb=64, stone=768)
     damage(game, 'shears', 1)
-    report('PASS: full and two spaces left rollback, full single/stacked bottles, exact fit 61 -> 64')
+    report('PASS: stacked bottles and insufficient comb space rolled back, last bottle filled, exact fit 61 -> 64')
 
 
 def animal(game, kind, pos='9.1 80 8.5'):
@@ -151,14 +164,30 @@ def milk(game):
     require(stock(game) == before, 'Full pack lost buckets')
     pack(game, *([STONE] * 11))
     reset_pos(game, pen)
-    tick(game)
+    # Observe the intermediate action before a second fill can replace the last empty bucket.
+    for _ in range(40):
+        tick(game, 10)
+        if match(game, f'data entity {MAID} MaidInventory.stacks[{{id:"minecraft:milk_bucket"}}]'):
+            break
     check_items(game, bucket=1, milk_bucket=1, stone=768)
+    require(entity_data(game, 'MaidInventory.stacks[11].id') == '"minecraft:milk_bucket"', 'First bucket misplaced')
+    tick(game)
+    check_items(game, bucket=0, milk_bucket=2, stone=768)
+    require(entity_data(game, 'equipment.mainhand.id') == '"minecraft:milk_bucket"', 'Last bucket not replaced')
     pack(game)
     equip(game, 'bucket')
     reset_pos(game, pen)
     tick(game)
     check_items(game, bucket=0, milk_bucket=1)
     report('PASS: milk, no free space / one free slot and two buckets / last bucket')
+
+    # Outside the honey job, the same work meal should actually consume the bottle.
+    equip(game, 'honey_bottle')
+    reset_pos(game, pen, meal=0)
+    tick(game)
+    check_items(game, honey_bottle=0, glass_bottle=1)
+    require(int(entity_data(game, 'FavorabilityManagerCounter.WorkMeal')) > 0, 'Honey meal did not restart cooldown')
+    report('PASS: a non-collector drank one honey bottle as a work meal and retained the empty bottle')
 
 
 def shears(game):
@@ -225,7 +254,9 @@ def selective_milk(game):
         should_cure = target == 'weakness'
         require(match(game, weakness) != should_cure and match(game, speed), f'Wrong effect after {target} milk')
         expected = 'bucket' if should_cure else 'milk_bucket'
-        require(entity_data(game, 'equipment.mainhand.id') == f'"minecraft:{expected}"', 'Wrong milk remainder')
+        slot = 'MaidInventory.stacks[0]' if should_cure else 'equipment.mainhand'
+        require(entity_data(game, slot + '.id') == f'"minecraft:{expected}"', 'Wrong milk remainder')
+        check_items(game, milk_bucket=int(not should_cure), bucket=int(should_cure))
         require(inventory_count(game, 'minecraft:bucket') == 0, 'Duplicated bucket in player inventory')
     check_items(game, milk_bucket=0, bucket=1)
     game.command('effect clear TlmTest minecraft:speed', 'Removed effect')
@@ -250,11 +281,14 @@ def drink(game, drink_item, ailment, container, amount, in_bag=False):
     tick(game, 120)
     require(not match(game, effect), 'Effect not cured: ' + ailment)
     player = inventory_count(game, 'minecraft:' + container)
-    require(player == int(amount > 1), f'{ailment} cured; wrong owner {container} count: {player}')
-    check_items(game, **{drink_item: amount - 1, container: 1 - player})
-    slot = 'MaidInventory.stacks[1]' if in_bag else 'equipment.mainhand'
-    require(entity_data(game, slot + '.id') == '"minecraft:' + (drink_item if amount > 1 else container) + '"',
-            'Feed result not returned to original slot')
+    require(player == 0, f'{ailment} cured; duplicate owner {container} count: {player}')
+    # Feeding extracts a single portion. The remainder is returned to the maid, backpack first.
+    check_items(game, **{drink_item: amount - 1, container: 1})
+    slot = 'MaidInventory.stacks[1]' if in_bag else 'MaidInventory.stacks[0]'
+    require(entity_data(game, slot + '.id') == f'"minecraft:{container}"', 'Feed remainder misplaced')
+    require(not match(game, 'entity @e[type=item]'), 'Unexpected item drop after feeding')
+    if amount > 1:
+        require(entity_data(game, 'equipment.mainhand.id') == f'"minecraft:{drink_item}"', 'Remaining drink moved')
     if in_bag:
         check_items(game, stone=11 * 64)
     report(f'PASS: {ailment} cured with one {drink_item}, one {container} retained (owner={player})')

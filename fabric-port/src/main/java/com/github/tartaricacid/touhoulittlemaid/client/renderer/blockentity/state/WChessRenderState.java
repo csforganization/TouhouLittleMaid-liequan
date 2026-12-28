@@ -16,5 +16,6 @@ public class WChessRenderState extends BlockEntityRenderState {
     public boolean isRepeat;
     public boolean isMoveNumberLimit;
     public boolean isPlayerTurn;
+    public String winner = "";
     public int chessCounter;
 }

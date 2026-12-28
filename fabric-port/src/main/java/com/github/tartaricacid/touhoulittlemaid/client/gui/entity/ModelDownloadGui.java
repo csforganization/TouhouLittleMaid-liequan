@@ -5,6 +5,7 @@ import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
 import com.github.tartaricacid.touhoulittlemaid.client.download.InfoGetManager;
 import com.github.tartaricacid.touhoulittlemaid.client.download.pojo.DownloadInfo;
 import com.github.tartaricacid.touhoulittlemaid.client.download.pojo.DownloadStatus;
+import com.github.tartaricacid.touhoulittlemaid.client.gui.SearchQuery;
 import com.github.tartaricacid.touhoulittlemaid.client.gui.entity.maid.AbstractMaidContainerGui;
 import com.github.tartaricacid.touhoulittlemaid.client.gui.widget.button.FlatColorButton;
 import com.github.tartaricacid.touhoulittlemaid.client.gui.widget.button.GuiDownloadButton;
@@ -20,7 +21,6 @@ import com.github.tartaricacid.touhoulittlemaid.util.migrate.ScreenUtil;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Maps;
 import com.google.common.collect.Sets;
-import com.mojang.blaze3d.platform.InputConstants;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.fabricmc.fabric.api.client.screen.v1.Screens;
 import net.minecraft.ChatFormatting;
@@ -31,7 +31,6 @@ import net.minecraft.client.gui.components.Tooltip;
 import net.minecraft.client.gui.screens.ConfirmLinkScreen;
 import net.minecraft.client.gui.screens.ConfirmScreen;
 import net.minecraft.client.gui.screens.Screen;
-import net.minecraft.client.input.CharacterEvent;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
 import net.minecraft.network.chat.Component;
@@ -58,8 +57,7 @@ public class ModelDownloadGui extends Screen {
     private boolean needReload = false;
     private int selectIndex = -1;
     private int currentPage;
-    private int x;
-    private int y;
+    private int x, y, listWidth, side;
 
     public ModelDownloadGui(EntityMaid maid) {
         super(Component.literal("New Model Pack Download GUI"));
@@ -70,34 +68,38 @@ public class ModelDownloadGui extends Screen {
 
     @Override
     protected void init() {
+        boolean focus = textField != null && textField.isFocused();
         this.clearWidgets();
-        this.x = (width - 420) / 2;
+        listWidth = Math.min(268, width - 158);
+        x = (width - listWidth - 152) / 2;
+        side = x + listWidth + 2;
         this.y = (height - 240) / 2;
         this.initShowInfos();
         this.addBaseButtons();
         this.addPackButtons();
         this.addPageButtons();
         this.addPackHandleButtons();
-        this.addSearchBox();
-    }
-
-    private void addSearchBox() {
-        String textCache = textField == null ? "" : textField.getValue();
-        boolean focus = textField != null && textField.isFocused();
-        textField = new EditBox(Screens.getFont(this), x + 273, y + 78, 144, 16, Component.empty());
-        textField.setTextColor(0xF3EFE0);
-        textField.setFocused(focus);
-        textField.setValue(textCache);
-        textField.moveCursorToEnd(Screens.getMinecraft(this).hasShiftDown());
-        this.addWidget(this.textField);
+        if (textField == null) {
+            textField = new EditBox(font, 144, 16, Component.empty());
+            SearchQuery.hint(textField);
+            textField.setTextColor(0xFFF3EFE0);
+            textField.setResponder(value -> {
+                currentPage = 0;
+                selectIndex = -1;
+                init();
+            });
+        }
+        textField.setPosition(side + 3, y + 78);
+        addWidget(textField);
+        if (focus) setFocused(textField);
     }
 
     private void addPackHandleButtons() {
         if (0 <= this.selectIndex && this.selectIndex < this.showInfos.size()) {
             DownloadInfo info = this.showInfos.get(this.selectIndex);
-            this.addRenderableWidget(new FlatColorButton(x + 272, y + 50, 20, 20, Component.empty(), b -> openPackWebsite(info))
+            this.addRenderableWidget(new FlatColorButton(side + 2, y + 50, 20, 20, Component.empty(), b -> openPackWebsite(info))
                     .setTooltips("gui.touhou_little_maid.resources_download.open_link"));
-            this.addRenderableWidget(new GuiDownloadButton(x + 294, y + 50, 102, 20, info, b -> {
+            this.addRenderableWidget(new GuiDownloadButton(side + 24, y + 50, 102, 20, info, b -> {
                 if (info.getStatus() == DownloadStatus.NOT_DOWNLOAD) {
                     info.setStatus(DownloadStatus.DOWNLOADING);
                     InfoGetManager.downloadPack(info);
@@ -106,7 +108,7 @@ public class ModelDownloadGui extends Screen {
                     this.updatePack(info);
                 }
             }));
-            this.addRenderableWidget(new FlatColorButton(x + 398, y + 50, 20, 20, Component.empty(), b -> deletePack(info))
+            this.addRenderableWidget(new FlatColorButton(side + 128, y + 50, 20, 20, Component.empty(), b -> deletePack(info))
                     .setTooltips("gui.touhou_little_maid.resources_download.delete"));
         }
     }
@@ -115,12 +117,14 @@ public class ModelDownloadGui extends Screen {
         this.addRenderableWidget(new FlatColorButton(x, y + 218, 40, 20, Component.literal("<"), b -> {
             if (this.currentPage > 0) {
                 this.currentPage--;
+                this.selectIndex = -1;
                 this.init();
             }
         }));
-        this.addRenderableWidget(new FlatColorButton(x + 228, y + 218, 40, 20, Component.literal(">"), b -> {
-            if ((this.currentPage * 4 + 4) <= this.showInfos.size()) {
+        this.addRenderableWidget(new FlatColorButton(x + listWidth - 40, y + 218, 40, 20, Component.literal(">"), b -> {
+            if (this.currentPage * 4 + 4 < this.showInfos.size()) {
                 this.currentPage++;
+                this.selectIndex = -1;
                 this.init();
             }
         }));
@@ -139,6 +143,7 @@ public class ModelDownloadGui extends Screen {
                 this.selectIndex = tmp;
                 this.init();
             });
+            button.setWidth(listWidth);
             if (this.selectIndex == i) {
                 button.setSelect(true);
             }
@@ -162,17 +167,18 @@ public class ModelDownloadGui extends Screen {
             this.addRenderableWidget(button);
             i++;
         }
-        this.addRenderableWidget(new FlatColorButton(x + 400, y + 2, 20, 20, Component.empty(),
+        this.addRenderableWidget(new FlatColorButton(side + 130, y + 2, 20, 20, Component.empty(),
                 b -> {
                     if (ScreenUtil.getScreen() == this && parentMenu != null) {
                         ClientPlayNetworking.send(new ToggleTabPackage(parentMenu, TabIndex.MAIN));
                     }
                 }).setTooltips("gui.touhou_little_maid.skin.button.close"));
         this.addRenderableWidget(Button.builder(Component.translatable("gui.touhou_little_maid.resources_download.open_folder"), b -> Util.getPlatform().openFile(CustomPackLoader.PACK_FOLDER.toFile()))
-                .pos(x + 270, y + 218).size(150, 20).build());
+                .pos(side, y + 218).size(150, 20).build());
     }
 
     private void initShowInfos() {
+        var selected = selectIndex >= 0 && selectIndex < showInfos.size() ? showInfos.get(selectIndex) : null;
         this.showInfos.clear();
 
         switch (this.condition) {
@@ -185,9 +191,13 @@ public class ModelDownloadGui extends Screen {
         }
 
         if (textField != null && StringUtils.isNotBlank(textField.getValue())) {
-            String search = this.textField.getValue().toLowerCase(Locale.US);
-            this.showInfos.removeIf(info -> !info.getKeyword().contains(search));
+            var matcher = new SearchQuery(textField.getValue());
+            this.showInfos.removeIf(info -> !matcher.matches(info.getKeyword()) && !matcher.matches(info.getName())
+                    && !matcher.matches(Component.translatable(info.getName()).getString())
+                    && info.getAuthor().stream().noneMatch(matcher::matches));
         }
+        if (selected != null && (selectIndex >= showInfos.size() || showInfos.get(selectIndex) != selected)) selectIndex = -1;
+        currentPage = Math.min(currentPage, Math.max(0, showInfos.size() - 1) / 4);
     }
 
     @Override
@@ -203,13 +213,14 @@ public class ModelDownloadGui extends Screen {
     }
 
     private void renderNoDataTips(GuiGraphicsExtractor graphics) {
-        if (!InfoGetManager.DOWNLOAD_INFO_LIST_ALL.isEmpty()) {
-            return;
-        }
-        List<FormattedCharSequence> split = font.split(Component.translatable("gui.touhou_little_maid.resources_download.fail"), 200);
+        if (!showInfos.isEmpty()) return;
+        boolean noData = InfoGetManager.DOWNLOAD_INFO_LIST_ALL.isEmpty();
+        var label = Component.translatable(noData ? "gui.touhou_little_maid.resources_download.fail"
+                : "gui.touhou_little_maid.search.empty");
+        List<FormattedCharSequence> split = font.split(label, Math.min(200, listWidth - 14));
         int yOffset = y + 100;
         for (FormattedCharSequence sequence : split) {
-            graphics.centeredText(font, sequence, x + 134, yOffset, 0xFFFF5555);
+            graphics.centeredText(font, sequence, x + listWidth / 2, yOffset, noData ? 0xFFFF5555 : 0xFFDDDDDD);
             yOffset += 12;
         }
     }
@@ -217,43 +228,37 @@ public class ModelDownloadGui extends Screen {
     private void renderPageNumber(GuiGraphicsExtractor graphics) {
         int maxPage = (this.showInfos.size() - 1) / 4;
         String pageInfo = String.format("%d/%d", currentPage + 1, maxPage + 1);
-        graphics.text(font, pageInfo, x + 134 - font.width(pageInfo) / 2, y + 227 - font.lineHeight / 2, 0xFFF3EFE0);
+        graphics.text(font, pageInfo, x + listWidth / 2 - font.width(pageInfo) / 2, y + 227 - font.lineHeight / 2, 0xFFF3EFE0);
     }
 
     private void renderPackHandleButtons(GuiGraphicsExtractor graphics) {
         if (0 <= this.selectIndex && this.selectIndex < this.showInfos.size()) {
             DownloadInfo info = this.showInfos.get(this.selectIndex);
-            graphics.centeredText(font, Component.translatable(info.getName()), x + 345, y + 34, 0xFFFFFFFF);
-            GuiTools.guiBlit(graphics, BG, x + 400, y + 52, 0, 16, 16, 16);
-            GuiTools.guiBlit(graphics, BG, x + 274, y + 52, 16, 16, 16, 16);
+            String title = Component.translatable(info.getName()).getString();
+            graphics.centeredText(font, font.plainSubstrByWidth(title, 144), side + 75, y + 34, 0xFFFFFFFF);
+            GuiTools.guiBlit(graphics, BG, side + 130, y + 52, 0, 16, 16, 16);
+            GuiTools.guiBlit(graphics, BG, side + 4, y + 52, 16, 16, 16, 16);
         }
     }
 
     private void renderBaseButtons(GuiGraphicsExtractor graphics) {
-        GuiTools.guiBlit(graphics, BG, x + 402, y + 4, 32, 16, 16, 16);
+        GuiTools.guiBlit(graphics, BG, side + 132, y + 4, 32, 16, 16, 16);
     }
 
     private void renderSearchBox(GuiGraphicsExtractor graphics, int pMouseX, int pMouseY, float pPartialTick) {
-        graphics.text(font, Component.translatable("gui.touhou_little_maid.resources_download.hot_search"), x + 274, y + 102, 0xFFFFFFFF);
+        graphics.text(font, Component.translatable("gui.touhou_little_maid.resources_download.hot_search"), side + 4, y + 102, 0xFFFFFFFF);
         graphics.textWithWordWrap(font, Component.translatable("gui.touhou_little_maid.resources_download.hot_search_key"),
-                x + 274, y + 115, 146, 0xFFAAAAAA);
+                side + 4, y + 115, 146, 0xFFAAAAAA);
         textField.extractRenderState(graphics, pMouseX, pMouseY, pPartialTick);
         if (textField.getValue().isEmpty() && !textField.isFocused()) {
-            graphics.text(font, Component.translatable("gui.touhou_little_maid.resources_download.search").withStyle(ChatFormatting.ITALIC), x + 277, y + 83, 0xFF777777);
+            graphics.text(font, Component.translatable("gui.touhou_little_maid.resources_download.search").withStyle(ChatFormatting.ITALIC), side + 7, y + 83, 0xFF777777);
         }
     }
 
     private void renderBase(GuiGraphicsExtractor graphics) {
         graphics.fillGradient(0, 0, this.width, this.height, 0xe2_000000, 0xe2_000000);
-        graphics.fillGradient(x + 270, y + 26, x + 420, y + 72, 0xff_232221, 0xff_232221);
-        graphics.fillGradient(x + 270, y + 74, x + 420, y + 216, 0xff_232221, 0xff_232221);
-    }
-
-    @Override
-    public void resize(int width, int height) {
-        String value = this.textField.getValue();
-        super.resize(width, height);
-        this.textField.setValue(value);
+        graphics.fillGradient(side, y + 26, side + 150, y + 72, 0xff_232221, 0xff_232221);
+        graphics.fillGradient(side, y + 74, side + 150, y + 216, 0xff_232221, 0xff_232221);
     }
 
     @Override
@@ -268,37 +273,12 @@ public class ModelDownloadGui extends Screen {
     }
 
     @Override
-    public boolean charTyped(CharacterEvent event) {
-        if (textField == null) {
-            return false;
-        }
-        String perText = this.textField.getValue();
-        if (this.textField.charTyped(event)) {
-            if (!Objects.equals(perText, this.textField.getValue())) {
-                this.currentPage = 0;
-                this.init();
-            }
-            return true;
-        }
-        return false;
-    }
-
-    @Override
     public boolean keyPressed(KeyEvent event) {
-        boolean hasKeyCode = InputConstants.getKey(event).getNumericKeyValue().isPresent();
-        String preText = this.textField.getValue();
-        if (hasKeyCode) {
+        if (textField.isFocused() && event.key() != 256) {
+            textField.keyPressed(event);
             return true;
         }
-        if (this.textField.keyPressed(event)) {
-            if (!Objects.equals(preText, this.textField.getValue())) {
-                this.currentPage = 0;
-                this.init();
-            }
-            return true;
-        } else {
-            return this.textField.isFocused() && this.textField.isVisible() && event.key() != 256 || super.keyPressed(event);
-        }
+        return super.keyPressed(event);
     }
 
     @Override
@@ -359,6 +339,7 @@ public class ModelDownloadGui extends Screen {
     private void setCondition(Condition condition) {
         if (this.condition != condition) {
             this.condition = condition;
+            this.selectIndex = -1;
             this.currentPage = 0;
             this.init();
         }

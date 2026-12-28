@@ -127,7 +127,7 @@ public class MaidBeaconGui extends Screen {
         LocalPlayer player = Minecraft.getInstance().player;
         if (player != null) {
             PowerAttachment power = player.getAttachedOrCreate(InitDataAttachment.POWER_NUM, () -> new PowerAttachment(0));
-            float percent = power.get() / PowerAttachment.MAX_POWER;
+            float percent = power.get() / PowerAttachment.maximum(player);
             GuiTools.guiBlit(graphics, BG, leftPos + 146, topPos + 61, 58, 143, (int) (74 * percent), 5);
             graphics.text(font, DECIMAL_FORMAT.format(power.get()), leftPos + 240, topPos + 60, 0xFFffffff);
         }

@@ -12,6 +12,7 @@ import net.minecraft.client.renderer.rendertype.RenderType;
 import net.minecraft.client.renderer.rendertype.RenderTypes;
 import net.minecraft.client.renderer.state.level.CameraRenderState;
 import net.minecraft.client.renderer.texture.OverlayTexture;
+import net.minecraft.gizmos.Gizmos;
 import net.minecraft.resources.Identifier;
 
 
@@ -36,11 +37,13 @@ public class EntityDanmakuRenderer extends EntityRenderer<EntityDanmaku, EntityD
         super.extractRenderState(entity, state, partialTick);
         state.color = entity.getColor();
         state.type = entity.getDanmakuType();
+        state.correction = CorrectionGizmo.extract(entity, state);
     }
 
     @Override
     public void submit(EntityDanmakuRenderState state, PoseStack poseStack,
                        SubmitNodeCollector submitNodeCollector, CameraRenderState camera) {
+        if (state.correction != null) Gizmos.addGizmo(state.correction);
         if (state.color != null && state.type != null) {
             // 依据类型颜色计算纹理 UV 坐标
             double startU = CELL_SIZE * state.color.ordinal();

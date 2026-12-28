@@ -1,9 +1,11 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.passive;
 
+import cn.sh1rocu.touhoulittlemaid.util.transfer.ItemUtil;
 import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
 import com.github.tartaricacid.touhoulittlemaid.api.event.MaidDeathEvent;
 import com.github.tartaricacid.touhoulittlemaid.api.event.MaidTombstoneEvent;
 import com.github.tartaricacid.touhoulittlemaid.entity.item.EntityTombstone;
+import com.github.tartaricacid.touhoulittlemaid.util.ItemsUtil;
 import com.github.tartaricacid.touhoulittlemaid.world.data.MaidWorldData;
 import net.minecraft.core.BlockPos;
 import net.minecraft.network.chat.ChatType;
@@ -13,6 +15,7 @@ import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.util.Mth;
+import net.minecraft.world.ItemStackWithSlot;
 import net.minecraft.world.damagesource.DamageSource;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.level.entity.EntityInLevelCallback;
@@ -21,6 +24,7 @@ import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.Vec3;
 
+import java.util.ArrayList;
 import java.util.function.Consumer;
 
 @MaidManagerDef(alias = "deathManager", exposeView = true)
@@ -42,8 +46,9 @@ public class MaidDeathManager {
         }
     }
 
-    void read(ValueInput input) {
-        tombstoneState = maid.isDeadOrDying() && input.getBooleanOr(TOMBSTONE_HANDLED, false)
+    void read(ValueInput input, boolean legacy) {
+        // 1.0.24 在死亡动画开始前就已交接物品，却没有持久化 alreadyDropped。
+        tombstoneState = maid.isDeadOrDying() && (legacy || input.getBooleanOr(TOMBSTONE_HANDLED, false))
                 ? TombstoneState.HANDLED : TombstoneState.READY;
     }
 
@@ -85,15 +90,34 @@ public class MaidDeathManager {
             }
             EntityTombstone tombstone = new EntityTombstone(level, owner.getUUID(), position);
             tombstone.setMaidName(maid.getDisplayName());
+            tombstone.linkMaid(maid.getUUID(), maid.archiveGeneration);
 
             maid.getItemManager().addItemsToTomb(tombstone);
             tombstoneState = TombstoneState.HANDLED;
 
-            // 事件触发，既可以阻断墓碑生成，也可以修改墓碑内容
-            MaidTombstoneEvent tombstoneEvent = new MaidTombstoneEvent(maid, tombstone);
-            MaidTombstoneEvent.CALLBACK.invoker().onTombstone(tombstoneEvent);
-            if (tombstoneEvent.isCanceled() || tombstone.isRemoved()) {
-                return;
+            // 物品已从女仆身上移出。回调若中途改坏物品再抛错，只能在尚未交付时恢复原内容。
+            var callback = MaidTombstoneEvent.CALLBACK.invoker();
+            if (callback != MaidTombstoneEvent.EMPTY) {
+                var items = tombstone.getItems();
+                var before = new ArrayList<ItemStackWithSlot>();
+                for (int i = 0; i < items.size(); i++) {
+                    if (items.getAmountAsInt(i) > 0) before.add(new ItemStackWithSlot(i, ItemUtil.getStack(items, i)));
+                }
+                var event = new MaidTombstoneEvent(maid, tombstone);
+                try {
+                    callback.onTombstone(event);
+                } catch (RuntimeException | LinkageError | StackOverflowError failure) {
+                    TouhouLittleMaid.LOGGER.warn("Tombstone callback failed for {} ({})",
+                            maid.getUUID(), failure.getClass().getSimpleName());
+                    if (!event.isCanceled() && !tombstone.isRemoved() && tombstone.levelCallback == EntityInLevelCallback.NULL) {
+                        var replacement = new EntityTombstone(level, owner.getUUID(), position);
+                        replacement.setMaidName(maid.getDisplayName());
+                        replacement.linkMaid(maid.getUUID(), maid.archiveGeneration);
+                        for (var slot : before) ItemsUtil.setStackInSlot(replacement.getItems(), slot.slot(), slot.stack());
+                        tombstone = replacement;
+                    }
+                }
+                if (event.isCanceled() || tombstone.isRemoved()) return;
             }
 
             if (!placeTombstone(level, tombstone)) {
@@ -134,7 +158,8 @@ public class MaidDeathManager {
             // 支持旅行地图格式
             // [name:"name", x:-136, y:36, z:48, dim:minecraft:the_nether]
             BlockPos blockPos = maid.blockPosition();
-            String name = Identifier.parse(maid.getModelId()).getPath();
+            Identifier model = Identifier.tryParse(maid.getModelId());
+            String name = model == null ? EntityMaid.ENTITY_ID.getPath() : model.getPath();
             String msg = """
                     [name:"%s", x:%d, y:%d, z:%d, dim:%s]""".formatted(
                     name,

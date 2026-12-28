@@ -196,7 +196,7 @@ public final class SessionProbe implements ClientModInitializer {
             }
             reportedDisconnect = false;
             active = start(command);
-            mc.getFramerateLimitTracker().setFramerateLimit(20);
+            mc.getFramerateLimitTracker().setFramerateLimit(Math.min(20, mc.options.framerateLimit().get()));
             var server = new ServerData("TLM test", address, ServerData.Type.OTHER);
             ConnectScreen.startConnecting(new TitleScreen(), mc, ServerAddress.parseString(address), server, true, null);
         }

@@ -110,6 +110,9 @@ dependencies {
 }
 
 shadowJar {
+    manifest {
+        attributes "Main-Class": "com.github.tartaricacid.touhoulittlemaid.migration.PrepareWorld"
+    }
     configurations = [project.configurations.mcLib]
 
     dependencies {
@@ -154,14 +157,16 @@ processResources {
     inputs.property "mod_id", project.mod_id
     inputs.property "version", project.version
     inputs.property "minecraft_version", project.minecraft_version
-    inputs.property "loader_version", project.loader_version
+    inputs.property "minimum_loader_version", project.minimum_loader_version
+    inputs.property "minimum_fabric_api", project.minimum_fabric_api
     filteringCharset "UTF-8"
 
     filesMatching("fabric.mod.json") {
         expand "mod_id": project.mod_id,
                 "version": project.version,
                 "minecraft_version": project.minecraft_version,
-                "loader_version": project.loader_version
+                "minimum_loader_version": project.minimum_loader_version,
+                "minimum_fabric_api": project.minimum_fabric_api
     }
 }
 

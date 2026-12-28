@@ -43,7 +43,7 @@ public class GeckoLayerMaidBipedHead implements GeoLayerRenderer<EntityMaidRende
             return;
         }
 
-        data.modelState.visitLocatorGroup(GeoLocatorType.HEAD, poseStack, locator -> {
+        data.visit(GeoLocatorType.HEAD, poseStack, locator -> {
             if (headSkull) {
                 poseStack.scale(-1.1875F, -1.1875F, 1.1875F);
 

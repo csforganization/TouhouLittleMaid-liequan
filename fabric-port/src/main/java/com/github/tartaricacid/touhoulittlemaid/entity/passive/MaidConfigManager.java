@@ -1,6 +1,8 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.passive;
 
+import com.github.tartaricacid.touhoulittlemaid.config.subconfig.MaidConfig;
 import com.github.tartaricacid.touhoulittlemaid.entity.data.ConfigData;
+import net.minecraft.core.BlockPos;
 
 import static com.github.tartaricacid.touhoulittlemaid.init.InitDataAttachment.CONFIG;
 
@@ -20,7 +22,11 @@ public class MaidConfigManager {
     }
 
     public void setHomeModeEnable(boolean enable) {
-        this.setConfigData(this.getConfigData().setHomeModeEnable(enable));
+        if (!enable) {
+            // 召回、抱起、收进照片等入口也要放下原来的家园中心与半径，不改日程表。
+            maid.setHomeTo(BlockPos.ZERO, MaidConfig.MAID_NON_HOME_RANGE.get());
+        }
+        if (isHomeModeEnable() != enable) this.setConfigData(this.getConfigData().setHomeModeEnable(enable));
     }
 
     public boolean isPickup() {
@@ -101,6 +107,10 @@ public class MaidConfigManager {
 
     public void setActiveClimbing(boolean activeClimbing) {
         this.setConfigData(this.getConfigData().setActiveClimbing(activeClimbing));
+    }
+
+    public boolean tableFoodAllowed() {
+        return getConfigData().tableFoodAllowed();
     }
 
     private ConfigData getConfigData() {

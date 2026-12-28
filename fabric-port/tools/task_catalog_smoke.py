@@ -32,14 +32,33 @@ def reference(artifact):
         rows.append(dict(id='touhou_little_maid:' + uid, icon=namespace + item, name=key,
                          descriptions=[key + '.desc'], summary=summary, conditions=conditions))
     require({row['id'].split(':')[1] for row in rows} <= set(CASES), 'Missing base task in gameplay suite')
+    # Preserve the original order for all legacy tasks, then check the independent additions.
+    next(row for row in rows if row['id'].endswith(':feed'))['summary'] = (
+        'Offer the hungry owner food, tea or alcoholic drinks')
+    next(row for row in rows if row['id'].endswith(':grass'))['summary'] = 'Clear grass, flowers and leaf litter'
+    next(row for row in rows if row['id'].endswith(':board_games'))['summary'] = (
+        'Play Gomoku, chess, Xiangqi or Hanetsuki with the player')
+    key = 'task.touhou_little_maid.collect_liquid'
+    rows.append(dict(id='touhou_little_maid:collect_liquid', icon='minecraft:water_bucket', name=key,
+                     descriptions=[key + '.desc'], summary='Collect fluid sources with empty iron buckets',
+                     conditions=['has_bucket']))
+    key = 'task.touhou_little_maid.cooking'
+    rows.append(dict(id='touhou_little_maid:cooking', icon='touhou_little_maid:scarlet_chef_hat', name=key,
+                     descriptions=[key + '.desc'], summary='Cook with nearby kitchenware and available ingredients',
+                     conditions=[]))
     with ZipFile(artifact) as jar:
         for locale in ('zh_cn', 'en_us'):
             path = f'assets/touhou_little_maid/lang/{locale}.json'
             baseline = json.loads((src / 'resources' / path).read_bytes())
             actual = json.loads(jar.read(path))
             for key in sorted(translations):
-                require(baseline[key].strip() and actual[key] == baseline[key], f'{locale}: {key}')
-    print('Forge tasks:', len(rows), 'name/description/condition keys per locale:', len(translations))
+                if key in {'task.touhou_little_maid.' + task + '.desc' for task in ('grass', 'farm', 'feed', 'board_games')}:
+                    require(actual[key].strip(), f'{locale}: {key}')
+                else:
+                    require(baseline[key].strip() and actual[key] == baseline[key], f'{locale}: {key}')
+            for row in rows:
+                require(actual[row['name']] and all(actual[k] for k in row['descriptions']), row)
+    print('Liequan tasks:', len(rows), 'name/description/condition keys per locale:', len(translations))
     return rows
 
 

@@ -1,7 +1,12 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.passive;
 
 import com.github.tartaricacid.touhoulittlemaid.entity.data.AnimationData;
+import com.github.tartaricacid.touhoulittlemaid.entity.data.TaskData;
+import com.github.tartaricacid.touhoulittlemaid.entity.task.TaskCooking;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import org.jetbrains.annotations.Nullable;
 
 import static com.github.tartaricacid.touhoulittlemaid.init.InitDataAttachment.ANIMATION;
 
@@ -20,6 +25,28 @@ public class MaidAnimationManager {
     public final ItemStack[] handItemsForAnimation = new ItemStack[]{ItemStack.EMPTY, ItemStack.EMPTY};
 
     private final EntityMaid maid;
+    private @Nullable ItemStack shownItem;
+    private int showUntil;
+
+    public void showWorkItem(Item item) {
+        // 烹饪仅从装备同步。换工作前发出的短动画不能盖住真正拿起的厨具。
+        var task = maid.getAttached(TaskData.TYPE);
+        if (task != null && TaskCooking.UID.toString().equals(task.taskId())) return;
+        if (shownItem == null || shownItem.getItem() != item) {
+            shownItem = item == Items.AIR ? ItemStack.EMPTY : new ItemStack(item);
+        }
+        showUntil = maid.tickCount + WorkHand.SWING_TICKS;
+    }
+
+    void clearWorkItem() {
+        shownItem = null;
+    }
+
+    @Nullable ItemStack workItem() {
+        if (shownItem == null) return null;
+        if (maid.guiOpening || maid.tickCount >= showUntil || maid.isUsingItem() || maid.isSleeping() || !maid.isAlive()) shownItem = null;
+        return shownItem;
+    }
 
     MaidAnimationManager(EntityMaid maid) {
         this.maid = maid;

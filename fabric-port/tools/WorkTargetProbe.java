@@ -62,11 +62,12 @@ public final class WorkTargetProbe implements ILittleMaid {
         return maid;
     }
 
-    private static void verifyTarget(EntityMaid maid, BlockPos expected) {
+    private static void verifyTarget(EntityMaid maid, BlockPos expected, boolean needsWalk) {
         var brain = maid.getBrain();
+        var walk = brain.getMemory(MemoryModuleType.WALK_TARGET).orElse(null);
         if (!brain.getMemory(InitBrains.TARGET_POS).orElseThrow().currentBlockPosition().equals(expected)
-                || !brain.getMemory(MemoryModuleType.WALK_TARGET).orElseThrow().getTarget().currentBlockPosition().equals(expected)) {
-            throw new IllegalStateException("Unexpected destination: " + expected);
+                || (walk != null) != needsWalk || walk != null && !walk.getTarget().currentBlockPosition().equals(expected)) {
+            throw new IllegalStateException("Unexpected destination " + expected + ", walk=" + walk);
         }
     }
 
@@ -77,7 +78,7 @@ public final class WorkTargetProbe implements ILittleMaid {
             var maid = spawn(level, id, feet);
             var brain = maid.getBrain();
             if (!new MaidTorchMoveTask(.6f).tryStart(level, maid, time)) throw new IllegalStateException("search");
-            verifyTarget(maid, feet.below());
+            verifyTarget(maid, feet.below(), false);
             switch (id) {
                 case 2 -> level.setBlockAndUpdate(feet, Blocks.GOLD_BLOCK.defaultBlockState());
                 case 3 -> level.setBlockAndUpdate(feet.below(), Blocks.AIR.defaultBlockState());
@@ -85,7 +86,11 @@ public final class WorkTargetProbe implements ILittleMaid {
                 case 5 -> brain.setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(feet.east(4), .6f, 0));
                 case 6 -> level.setBlockAndUpdate(feet, Blocks.WATER.defaultBlockState());
             }
-            boolean ran = new MaidTorchPlaceTask(2).tryStart(level, maid, time);
+            var light = new MaidTorchPlaceTask(2);
+            boolean ran = light.tryStart(level, maid, time);
+            for (int tick = 0; tick <= 8 && light.getStatus() == net.minecraft.world.entity.ai.behavior.Behavior.Status.RUNNING; tick++) {
+                light.tickOrStop(level, maid, time + tick);
+            }
             var walk = brain.getMemory(MemoryModuleType.WALK_TARGET);
             System.out.println("TLM_TORCH id=" + id + " ran=" + ran + " block=" + level.getBlockState(feet).getBlock()
                     + " torches=" + maid.getMainHandItem().getCount() + " target=" + brain.hasMemoryValue(InitBrains.TARGET_POS)
@@ -96,8 +101,9 @@ public final class WorkTargetProbe implements ILittleMaid {
         level.setBlockAndUpdate(p.below(), InitBlocks.SNACK_CABINET.defaultBlockState());
         level.setBlockAndUpdate(p, Blocks.CAKE.defaultBlockState());
         var diner = spawn(level, 7, p.west());
+        diner.setOnGround(true);
         new MaidStealEdibleMoveBlockTask(.6f).tryStart(level, diner, time);
-        verifyTarget(diner, p);
+        verifyTarget(diner, p, false);
         boolean farm = new MaidFarmPlantTask(new TaskNormalFarm()).tryStart(level, diner, time);
         boolean generic = new MaidArriveAtBlockTask(2, null).tryStart(level, diner, time);
         boolean eat = new MaidStealEdibleUseTask(2).tryStart(level, diner, time);
@@ -107,7 +113,7 @@ public final class WorkTargetProbe implements ILittleMaid {
         var worker = spawn(level, 8, p.east());
         worker.getBrain().setMemory(InitBrains.MAID_EDIBLE_BLOCK_ACTION, MaidEdibleBlockAction.TRY_STEAL);
         new MaidMoveToPredicateBlockTask(.6f, 2, m -> true, (m, pos) -> pos.equals(p)).tryStart(level, worker, time);
-        verifyTarget(worker, p);
+        verifyTarget(worker, p, true);
         boolean stolen = new MaidStealEdibleUseTask(2).tryStart(level, worker, time);
         boolean[] called = {false};
         boolean arrived = new MaidArriveAtBlockTask(2, (m, pos) -> called[0] = pos.equals(p)).tryStart(level, worker, time);
@@ -125,11 +131,15 @@ public final class WorkTargetProbe implements ILittleMaid {
             named.set(DataComponents.CUSTOM_NAME, Component.literal("torch-" + id));
             maid.setItemInHand(InteractionHand.MAIN_HAND, named.copy());
             new MaidTorchMoveTask(.6f).tryStart(level, maid, time);
-            verifyTarget(maid, feet.below());
+            verifyTarget(maid, feet.below(), false);
             WalkTarget other = new WalkTarget(feet.below(), .4f, 1);
             if (id == 9) brain.eraseMemory(MemoryModuleType.WALK_TARGET);
             else brain.setMemory(MemoryModuleType.WALK_TARGET, other);
-            boolean placed = new MaidTorchPlaceTask(2).tryStart(level, maid, time);
+            var light = new MaidTorchPlaceTask(2);
+            boolean placed = light.tryStart(level, maid, time);
+            for (int tick = 0; tick <= 8 && light.getStatus() == net.minecraft.world.entity.ai.behavior.Behavior.Status.RUNNING; tick++) {
+                light.tickOrStop(level, maid, time + tick);
+            }
             if (placed != (id == 9) || (placed ? !level.getBlockState(feet).is(Blocks.TORCH) : !level.isEmptyBlock(feet))
                     || !ItemStack.matches(maid.getMainHandItem(), named.copyWithCount(placed ? 3 : 4))
                     || brain.hasMemoryValue(InitBrains.TARGET_POS)
@@ -143,7 +153,7 @@ public final class WorkTargetProbe implements ILittleMaid {
         level.setBlockAndUpdate(field.below(), Blocks.FARMLAND.defaultBlockState());
         level.setBlockAndUpdate(field, Blocks.WHEAT.defaultBlockState().setValue(CropBlock.AGE, 7));
         new MaidFarmMoveTask(task, .6f).tryStart(level, farmer, time);
-        verifyTarget(farmer, field.below());
+        verifyTarget(farmer, field.below(), false);
         level.setBlockAndUpdate(field, Blocks.AIR.defaultBlockState());
         if (new MaidTorchPlaceTask(2).tryStart(level, farmer, time)
                 || !new MaidFarmPlantTask(task).tryStart(level, farmer, time)
@@ -154,7 +164,7 @@ public final class WorkTargetProbe implements ILittleMaid {
         }
         var next = new BlockPosTracker(field.west());
         new MaidMoveToPredicateBlockTask(.6f, 2, m -> true, (m, pos) -> pos.equals(field)).tryStart(level, farmer, time);
-        verifyTarget(farmer, field);
+        verifyTarget(farmer, field, true);
         boolean ran = new MaidArriveAtBlockTask(2, (m, pos) -> {
             m.getBrain().setMemory(InitBrains.TARGET_POS, next);
             m.getBrain().setMemory(MemoryModuleType.WALK_TARGET, new WalkTarget(next, .7f, 1));

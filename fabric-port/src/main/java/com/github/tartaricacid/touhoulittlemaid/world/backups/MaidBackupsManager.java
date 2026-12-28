@@ -2,25 +2,24 @@ package com.github.tartaricacid.touhoulittlemaid.world.backups;
 
 import com.github.tartaricacid.touhoulittlemaid.config.ServerConfig;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacyRecord;
+import com.github.tartaricacid.touhoulittlemaid.migration.MaidSnapshot;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Maps;
 import com.mojang.logging.LogUtils;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.UUIDUtil;
 import net.minecraft.nbt.*;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
-import net.minecraft.util.ProblemReporter;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.EntityReference;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.level.Level;
-import net.minecraft.world.level.storage.TagValueOutput;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 import org.slf4j.Logger;
@@ -93,7 +92,7 @@ public final class MaidBackupsManager {
      */
     public static void save(@NotNull MinecraftServer server, @NotNull EntityMaid maid) {
         // 死亡动画期间仍会 tick，不能让已转移物品的死亡快照挤掉可恢复的备份。
-        if (!maid.isAlive()) {
+        if (!maid.isAlive() || maid.legacyBlocked()) {
             return;
         }
         EntityReference<LivingEntity> ownerReference = maid.getOwnerReference();
@@ -132,22 +131,16 @@ public final class MaidBackupsManager {
         try {
             String saveFileName = generateBackupFileName();
 
-            ProblemReporter.PathElement pathElement = maid.problemPath();
-            TagValueOutput entityData = TagValueOutput.createWithContext(new ProblemReporter.ScopedCollector(pathElement, LOGGER), maid.registryAccess());
-            boolean saveResult = maid.saveAsPassenger(entityData);
-
-            if (!saveResult) {
-                LOGGER.warn("Failed to serialize maid data for backup: {}", maid.getStringUUID());
-                return null;
-            }
+            var entityData = MaidSnapshot.capture(maid, true);
 
             // 在服务器线程完成序列化和配置读取，停服时后台写入不再依赖世界或配置的生命周期。
             NbtUtils.addCurrentDataVersion(entityData);
-            return new BackupData(saveFolder, saveFileName, entityData.buildResult(), createIndexData(maid),
+            return new BackupData(saveFolder, saveFileName, entityData, createIndexData(maid),
                     maid.getStringUUID(), ServerConfig.MAID_BACKUP_MAX_COUNT.get());
 
-        } catch (Exception e) {
-            LOGGER.error("Error creating backup data for maid: {}", maid.getStringUUID(), e);
+        } catch (Exception | LinkageError | StackOverflowError e) {
+            LOGGER.warn("Cannot create backup for maid {} ({}), retaining previous backups",
+                    maid.getUUID(), e.getClass().getSimpleName());
             return null;
         }
     }
@@ -174,19 +167,24 @@ public final class MaidBackupsManager {
         CompoundTag indexTag = getMaidIndex(player);
         Map<UUID, IndexData> map = Maps.newHashMap();
 
-        for (String s : indexTag.keySet()) {
-            UUID maidUuid;
+        int rejected = 0;
+        for (String key : indexTag.keySet()) {
             try {
-                maidUuid = UUID.fromString(s);
-            } catch (IllegalArgumentException e) {
-                LOGGER.warn("Ignoring malformed maid UUID in backup index: {}", s);
-                continue;
+                if (key.length() == 36 && indexTag.get(key) instanceof CompoundTag raw && LegacyRecord.indexRow(raw, "Pos")) {
+                    UUID id = UUID.fromString(key);
+                    var row = IndexData.CODEC.parse(NbtOps.INSTANCE, raw).result().orElse(null);
+                    if (row != null && !id.equals(net.minecraft.util.Util.NIL_UUID)
+                            && LegacyRecord.safeText(row.name().getString(32768))) {
+                        map.put(id, row);
+                        continue;
+                    }
+                }
+            } catch (RuntimeException | LinkageError | StackOverflowError ignored) {
+                // 不输出原始键、名称或编解码器可能附带的聊天内容。
             }
-            CompoundTag maidTag = indexTag.getCompoundOrEmpty(s);
-            IndexData.CODEC.parse(NbtOps.INSTANCE, maidTag)
-                    .resultOrPartial(LOGGER::error)
-                    .ifPresent(indexData -> map.put(maidUuid, indexData));
+            rejected++;
         }
+        if (rejected != 0) LOGGER.warn("Ignoring {} invalid maid backup index entries for {}", rejected, player.getUUID());
         return map;
     }
 
@@ -209,17 +207,14 @@ public final class MaidBackupsManager {
         try {
             CompoundTag data = NbtIo.readCompressed(file.toPath(), NbtAccounter.create(NBT_READ_LIMIT));
             if (!EntityMaid.ENTITY_ID.toString().equals(data.getStringOr(Entity.TAG_ID, ""))
-                    || data.read(Entity.TAG_UUID, UUIDUtil.CODEC).filter(maidUuid::equals).isEmpty()
-                    || data.read("Owner", UUIDUtil.CODEC).filter(player.getUUID()::equals).isEmpty()) {
+                    || !maidUuid.equals(LegacyRecord.uuid(data, Entity.TAG_UUID))
+                    || !player.getUUID().equals(LegacyRecord.uuid(data, "Owner"))) {
                 LOGGER.warn("Ignoring maid backup whose identity does not match its folder: {}", file);
                 return new CompoundTag();
             }
             return data;
-        } catch (ReportedNbtException | NbtException e) {
-            LOGGER.warn("Ignoring corrupt maid backup file: {}", file, e);
-            return new CompoundTag();
-        } catch (IOException e) {
-            LOGGER.error("Failed to read maid backup file: {}", file, e);
+        } catch (IOException | RuntimeException | LinkageError | StackOverflowError e) {
+            LOGGER.warn("Ignoring corrupt maid backup file: {} ({})", file, e.getClass().getSimpleName());
             return new CompoundTag();
         }
     }
@@ -317,8 +312,8 @@ public final class MaidBackupsManager {
 
         try {
             return NbtIo.readCompressed(indexFile, NbtAccounter.create(NBT_READ_LIMIT));
-        } catch (ReportedNbtException | NbtException | IOException e) {
-            LOGGER.warn("Cannot read maid backup index, leaving it unchanged: {}", indexFile, e);
+        } catch (IOException | RuntimeException | LinkageError | StackOverflowError e) {
+            LOGGER.warn("Cannot read maid backup index, leaving it unchanged: {} ({})", indexFile, e.getClass().getSimpleName());
             return null;
         }
     }

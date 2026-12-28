@@ -1,5 +1,10 @@
 package com.github.tartaricacid.touhoulittlemaid.client.event;
 
+import com.github.tartaricacid.touhoulittlemaid.item.ItemChefHat;
+import com.github.tartaricacid.touhoulittlemaid.init.InitItems;
+import net.minecraft.world.item.ItemStack;
+import com.github.tartaricacid.touhoulittlemaid.entity.task.cooking.Kitchen;
+import cn.sh1rocu.touhoulittlemaid.util.transfer.ItemUtil;
 import com.github.tartaricacid.touhoulittlemaid.config.subconfig.MaidConfig;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.SchedulePos;
@@ -34,6 +39,14 @@ public class MaidAreaRenderEvent {
         if (mc.player == null || mc.level == null) {
             return;
         }
+        renderCookware(mc.player.getMainHandItem(), mc.player);
+        renderCookware(mc.player.getOffhandItem(), mc.player);
+        for (var maid : mc.level.getEntitiesOfClass(EntityMaid.class, mc.player.getBoundingBox().inflate(24),
+                m -> m.isOwnedBy(mc.player) && m.getMaidBauble().containsItem(InitItems.SCARLET_CHEF_HAT))) {
+            for (int i = 0; i < maid.getMaidBauble().size(); i++) {
+                renderCookware(ItemUtil.getStack(maid.getMaidBauble(), i), mc.player);
+            }
+        }
         for (int id : CACHE.asMap().keySet()) {
             SchedulePos pos = CACHE.getIfPresent(id);
             if (pos == null) {
@@ -47,6 +60,15 @@ public class MaidAreaRenderEvent {
             if (mc.player.level.dimension().identifier().equals(dimension)) {
                 renderPos(pos.getWorkPos(), pos.getIdlePos(), pos.getSleepPos(), maid, mc.player);
             }
+        }
+    }
+
+    private static void renderCookware(ItemStack stack, Player player) {
+        if (!stack.is(InitItems.SCARLET_CHEF_HAT)) return;
+        var pos = ItemChefHat.position(stack, player.level());
+        if (pos != null && pos.closerToCenterThan(player.position(), 64) && player.level().isLoaded(pos)
+                && Kitchen.Kind.at(player.level(), pos) != null) {
+            Gizmos.cuboid(new AABB(pos).inflate(0.01), GizmoStyle.stroke(0xffffc048));
         }
     }
 

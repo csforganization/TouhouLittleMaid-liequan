@@ -11,13 +11,24 @@ Row = namedtuple('Row', 'stage id age air wet using drinking remaining effect se
 
 
 def sample(game, step):
-    require(game.command('tlm_air_' + step, r'TLM_AIR_DONE (\w+)|Unexpected error|Command failed')[1] == step, step)
+    require(game.command('tlm_air_' + step, r'TLM_AIR_DONE (\w+)|[Uu]nexpected error|Command failed')[1] == step, step)
 
 
 def inspect(work):
     raw = '\n'.join((work / f'{stage}.log').read_text() for stage in ('air', 'reload'))
     rows = [Row(*s.split()) for s in re.findall(r'TLM_AIR (.*)', raw)]
     require(len(rows) == 42, 'Incomplete air samples')
+    navigation = re.findall(r'TLM_AIR_NAV (.*)', raw)
+    expected = [f'retry {i} inWater=true groundNav=false swimming=true' for i in (4, 5, 6)]
+    expected.extend(f'safe {i} inWater=false groundNav=true swimming=false' for i in (4, 5, 6))
+    require(navigation == expected, 'Unexpected route during rescue or after landing: ' + str(navigation))
+    idle = re.findall(r'TLM_IDLE_NAV (.*)', raw)
+    require(len(idle) == 2 and re.fullmatch(r'low inWater=true ground=(true|false) groundNav=false idle=true', idle[0])
+            and idle[1] == 'start inWater=false ground=true groundNav=true idle=true', 'Drained pool: ' + str(idle))
+    print('PASS: idle navigation after draining pool', *idle)
+    resumed = re.findall(r'TLM_AIR_RESUME (.*)', raw)
+    require(resumed == [f'{i} seeking=false safe=true groundNav=true' for i in (4, 5, 6)], 'Stuck after rescue: ' + str(resumed))
+    print('PASS: stopped seeking air and resumed ground navigation before restart')
     failures = []
     for i in range(1, 7):
         history = [r for r in rows if r.id == str(i)]
@@ -57,7 +68,7 @@ def run():
         game.command('forceload add 0 0', 'to be force loaded')
         prepare_entity_chunk(game)
         game.command('fill 0 79 0 15 82 15 stone', 'Successfully filled')
-        for i in range(1, 7):
+        for i in range(1, 8):
             x = 2 * i
             game.command(f'fill {x} 80 3 {x} 81 8 water', 'Successfully filled')
             game.command(f'fill {x} 80 10 {x} 81 13 air', 'Successfully filled')
@@ -66,6 +77,7 @@ def run():
             game.command(f'summon touhou_little_maid:maid {x}.5 80 4.5 ' + '{' + data + '}', 'Summoned new')
         tick(game, 3)
         sample(game, 'low')
+        game.command('fill 14 80 3 14 81 8 air replace water', 'Successfully filled')
         tick(game, 6)
         sample(game, 'start')
         sample(game, 'interrupt')
@@ -75,6 +87,8 @@ def run():
         sample(game, 'finish')
         tick(game, 37)
         sample(game, 'safe')
+        tick(game, 33)
+        sample(game, 'resume')
     with server(work, cp, 'reload', port) as game:
         prepare_entity_chunk(game)
         sample(game, 'reload')

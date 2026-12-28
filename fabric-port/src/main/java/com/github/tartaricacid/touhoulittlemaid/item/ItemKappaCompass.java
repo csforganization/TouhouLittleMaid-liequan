@@ -73,7 +73,7 @@ public class ItemKappaCompass extends Item {
     public static Identifier getDimension(ItemStack compass) {
         String dim = compass.get(KAPPA_COMPASS_DIMENSION);
         if (dim != null) {
-            return Identifier.parse(dim);
+            return Identifier.tryParse(dim);
         }
         return null;
     }

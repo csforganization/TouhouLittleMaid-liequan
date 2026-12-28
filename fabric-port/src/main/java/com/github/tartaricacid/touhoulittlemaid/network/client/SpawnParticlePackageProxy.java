@@ -1,11 +1,13 @@
 package com.github.tartaricacid.touhoulittlemaid.network.client;
 
 import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
+import com.github.tartaricacid.touhoulittlemaid.client.particle.RecallBellParticle;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.network.message.SpawnParticlePackage;
 import net.minecraft.client.Minecraft;
 import net.minecraft.util.Util;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.player.Player;
 
 import java.util.concurrent.CompletableFuture;
 
@@ -33,6 +35,10 @@ public final class SpawnParticlePackageProxy {
             return;
         }
         Entity e = mc.level.getEntity(message.entityId());
+        if (message.particleType() == SpawnParticlePackage.Type.RECALL_BELL) {
+            if (e instanceof Player player && player != mc.player) RecallBellParticle.play(player);
+            return;
+        }
         if (e instanceof EntityMaid maid && e.isAlive()) {
             switch (message.particleType()) {
                 case EXPLOSION:

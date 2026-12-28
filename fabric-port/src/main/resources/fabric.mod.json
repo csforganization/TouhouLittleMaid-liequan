@@ -41,8 +41,8 @@
   ],
   "accessWidener": "touhou_little_maid.classtweaker",
   "depends": {
-    "fabricloader": ">=${loader_version}",
-    "fabric-api": ">=0.161.2",
+    "fabricloader": ">=${minimum_loader_version}",
+    "fabric-api": ">=${minimum_fabric_api}",
     "minecraft": "~${minecraft_version}",
     "java": ">=25",
     "forgeconfigapiport": ">=26.2.1"
@@ -51,7 +51,8 @@
     "cloth-config": "*",
     "modmenu": "*",
     "jade": "*",
-    "jei": "*"
+    "jei": "*",
+    "jecharacters": "*"
   },
   "custom": {
     "${mod_id}": {

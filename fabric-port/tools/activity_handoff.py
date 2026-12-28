@@ -77,8 +77,9 @@ def run(probe=False):
                 crop(game, x)
             spawn(game, i, x)
         tick(game, 14)
-        snapshot(game, 'start', [('work', '-', '-'), ('work', '32,79,15', 'same'),
-                                 ('work', '56,79,15', 'same')], probe, errors)
+        # The soil stays the work target, but farmers approach from the dry path two blocks short.
+        snapshot(game, 'start', [('work', '-', '-'), ('work', '32,79,15', '32,80,13'),
+                                 ('work', '56,79,15', '56,80,13')], probe, errors)
         game.command('summon pig 56.5 80 8.5 {Tags:["mount"],NoAI:1b,PersistenceRequired:1b}', 'Summoned new')
         game.command(f'ride {selector(3)} mount @e[tag=mount,limit=1]', 'started riding|now riding|is already riding')
         tick(game, 14)
@@ -104,7 +105,8 @@ def run(probe=False):
         if probe:
             # Only the fourth case is directed. Request a real search, not a synthetic TARGET_POS.
             game.command('tlm_activity_snack', 'TLM_SNACK (?:ready|failed)')
-        snapshot(game, 'snack', [None] * 3 + [('idle', '80,80,10', 'same')], probe, errors)
+        # The worker approaches the front of the cake instead of walking into it.
+        snapshot(game, 'snack', [None] * 3 + [('idle', '80,80,10', '80,80,9')], probe, errors)
         tick(game, 480)
         snapshot(game, 'sleep', ['rest'] * 4, probe, errors)
         for i, x in enumerate((*FARMS, 80), 1):

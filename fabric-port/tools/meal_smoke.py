@@ -5,11 +5,31 @@ import math
 import shutil
 
 from smoke import build_probe, prepare_entity_chunk, prepare_server, require, server, verify
+from utility_smoke import step
 
 
 def exercise(game, mode):
     result = game.command('tlm_meals_' + mode, r'TLM_MEALS (done|failed)=\w+|Unexpected error|Command failed')
     require(result[1] == 'done', f'{mode} failed: {game.log}')
+
+
+def honey_boundary(game):
+    # A new section may become entity-ticking partway through a sprint. Check the actual
+    # entity clock, independently of the remaining use counter, one tick before and at finish.
+    elapsed = 0
+    for _ in range(6):
+        step(game, 39 - elapsed)
+        advance = game.command('tlm_meals_progress', r'TLM_PROBE honey elapsed=(\d+) remaining=\d+|TLM_MEALS failed')
+        require(advance[1] is not None, f'Invalid honey countdown: {game.log}')
+        game.expect('TLM_MEALS done=progress')
+        elapsed = int(advance[1])
+        if elapsed == 39:
+            break
+    require(elapsed == 39, f'Honey drinker only advanced {elapsed} ticks')
+    step(game, 1)
+    exercise(game, 'progress')
+    require('TLM_PROBE honey elapsed=40 remaining=0 ' in game.log.read_text(), 'Missed exact honey boundary')
+    print('PASS honey in progress after 39 entity ticks, original offhand restored on tick 40')
 
 
 def inspect(work):
@@ -81,8 +101,9 @@ def run():
         game.command('fill 0 79 0 15 79 15 stone', 'Successfully filled')
         game.command('fill 4 80 6 8 82 8 stone', 'Successfully filled')
         game.command('fill 5 80 7 7 81 7 water', 'Successfully filled')
+        game.command('tick freeze', 'The game is frozen')
         exercise(game, 'start')
-        game.command('tick sprint 64', 'Sprint completed')
+        honey_boundary(game)
         exercise(game, 'finish')
     with server(work, cp, 'reload', port) as game:
         prepare_entity_chunk(game)

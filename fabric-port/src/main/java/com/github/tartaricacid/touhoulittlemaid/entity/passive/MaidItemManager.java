@@ -1,5 +1,9 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.passive;
 
+import com.github.tartaricacid.touhoulittlemaid.game.HanetsukiGame;
+import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.level.block.ShulkerBoxBlock;
+import com.github.tartaricacid.touhoulittlemaid.init.InitItems;
 import cn.sh1rocu.touhoulittlemaid.mixin.accessor.EntityAccessor;
 import cn.sh1rocu.touhoulittlemaid.mixin.accessor.ExperienceOrbAccessor;
 import cn.sh1rocu.touhoulittlemaid.util.transfer.*;
@@ -8,8 +12,10 @@ import com.github.tartaricacid.touhoulittlemaid.api.backpack.IMaidBackpack;
 import com.github.tartaricacid.touhoulittlemaid.api.event.MaidPickupEvent;
 import com.github.tartaricacid.touhoulittlemaid.config.subconfig.MaidConfig;
 import com.github.tartaricacid.touhoulittlemaid.datagen.tag.TagItem;
+import com.github.tartaricacid.touhoulittlemaid.entity.backpack.data.WorkInventory;
 import com.github.tartaricacid.touhoulittlemaid.entity.item.EntityPowerPoint;
 import com.github.tartaricacid.touhoulittlemaid.entity.item.EntityTombstone;
+import com.github.tartaricacid.touhoulittlemaid.entity.task.meal.MealItems;
 import com.github.tartaricacid.touhoulittlemaid.init.InitAttribute;
 import com.github.tartaricacid.touhoulittlemaid.init.InitTrigger;
 import com.github.tartaricacid.touhoulittlemaid.inventory.handler.BaubleItemHandler;
@@ -20,14 +26,11 @@ import com.github.tartaricacid.touhoulittlemaid.mixin.accessor.ArrowAccessor;
 import com.github.tartaricacid.touhoulittlemaid.network.NetworkHandler;
 import com.github.tartaricacid.touhoulittlemaid.network.message.ItemBreakPackage;
 import com.github.tartaricacid.touhoulittlemaid.util.ItemsUtil;
-import com.google.common.collect.Lists;
 import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
 import net.fabricmc.fabric.api.transfer.v1.transaction.Transaction;
 import net.minecraft.core.BlockPos;
-import net.minecraft.core.RegistryAccess;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.BuiltInRegistries;
-import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.InteractionHand;
@@ -40,7 +43,7 @@ import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.item.enchantment.EnchantmentHelper;
-import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.item.enchantment.EnchantmentEffectComponents;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
 import net.minecraft.world.level.block.entity.BlockEntity;
@@ -49,11 +52,11 @@ import net.minecraft.world.level.gamerules.GameRules;
 import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.Vec3;
 
 import javax.annotation.Nullable;
 import java.util.List;
 
-import static com.github.tartaricacid.touhoulittlemaid.datagen.EnchantmentKeys.getEnchantmentLevel;
 import static com.github.tartaricacid.touhoulittlemaid.datagen.tag.TagItem.MAID_VANISHING_BLOCKLIST_ITEM;
 import static net.minecraft.world.item.enchantment.EnchantmentEffectComponents.PREVENT_EQUIPMENT_DROP;
 
@@ -80,7 +83,7 @@ public class MaidItemManager {
     /**
      * 女仆主背包
      */
-    private final ItemStacksResourceHandler maidInv;
+    private final MaidBackpackHandler maidInv;
     /**
      * 女仆饰品栏
      */
@@ -93,6 +96,16 @@ public class MaidItemManager {
      * 用于工作任务可能需要的物品栏
      */
     private final ItemStacksResourceHandler taskInv;
+    @Nullable BucketHand bucketHand;
+    private int tapWaitUntil;
+    @Nullable WorkGrip grip;
+    // 视图只引用固定的槽处理器，不快照物品。容量变化时三个视图同时失效。
+    private RangedResourceHandler<ItemVariant> accessibleSlots;
+    private MaidInvWrapper backpackOnly;
+    private MaidInvWrapper handsThenBackpack;
+    private MaidInvWrapper backpackThenHands;
+    private Vec3 emptyPickupPosition;
+    private int emptyPickupChecks;
 
     public MaidItemManager(EntityMaid entityMaid) {
         this.maid = entityMaid;
@@ -104,13 +117,55 @@ public class MaidItemManager {
         this.taskInv = new ItemStacksResourceHandler(9);
     }
 
+    /** 开阀后留在接水锅旁等原模组出水。只打断拾取、偷吃等低优先级路线。 */
+    public void waitForTap(int ticks) {
+        tapWaitUntil = maid.tickCount + ticks;
+    }
+
+    public boolean collectingLiquid() {
+        return maid.tickCount < tapWaitUntil || holdingBucket();
+    }
+
+    public boolean holdingBucket() {
+        return bucketHand != null && bucketHand.active();
+    }
+
+    public boolean holdingWorkItem() {
+        return grip != null;
+    }
+
+    public boolean preparingAction() {
+        return grip != null && grip.preparing();
+    }
+
+    public void menuClosed() {
+        // 浏览期间保留真实主手。关闭后重新核对玩家可能移动过的物品。
+        if (bucketHand != null) bucketHand.finish(maid);
+        WorkGrip.release(maid);
+    }
+
+    public void retryPutAway() {
+        if (bucketHand != null && !bucketHand.active() && !maid.isUsingItem()) bucketHand.finish(maid);
+        if (grip == null || WorkHand.swinging(maid) || grip.preparing() && !grip.pending()) return;
+        if (grip.pending() || !maid.getTaskManager().isCookingBusy()
+                || maid.getScheduleDetail() != net.minecraft.world.entity.schedule.Activity.WORK) WorkGrip.release(maid);
+    }
+
     @SuppressWarnings("deprecation")
     public static boolean canInsertItem(ItemStack stack) {
-        Identifier key = BuiltInRegistries.ITEM.getKey(stack.getItem());
-        if (MaidConfig.MAID_BACKPACK_BLACKLIST.get().contains(key.toString())) {
+        var blacklist = MaidConfig.MAID_BACKPACK_BLACKLIST.get();
+        if (!blacklist.isEmpty() && blacklist.contains(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString())) {
             return false;
         }
         return stack.getItem().canFitInsideContainerItems();
+    }
+
+    public static boolean canCarry(EntityMaid maid, ItemStack stack) {
+        if (stack.getItem() instanceof BlockItem block && block.getBlock() instanceof ShulkerBoxBlock
+                && maid.getMaidBauble().containsItem(InitItems.INVENTORY_ASTROLABE)) {
+            return !MaidConfig.MAID_BACKPACK_BLACKLIST.get().contains(BuiltInRegistries.ITEM.getKey(stack.getItem()).toString());
+        }
+        return canInsertItem(stack);
     }
 
     public ResourceHandler<ItemVariant> getArmorInvWrapper() {
@@ -119,6 +174,10 @@ public class MaidItemManager {
 
     public ResourceHandler<ItemVariant> getHandsInvWrapper() {
         return handsInvWrapper;
+    }
+
+    public long backpackRevision() {
+        return maidInv.revision();
     }
 
     public ItemStacksResourceHandler getMaidInv() {
@@ -157,9 +216,9 @@ public class MaidItemManager {
      * 返回 MaidInvWrapper，方便触发 MaidRequestItemEvent 事件时使用
      */
     public CombinedResourceHandler<ItemVariant> getAvailableBackpackInv() {
-        int maxContainerIndex = maid.getMaidBackpackType().getAvailableMaxContainerIndex();
-        var rangedWrapper = RangedResourceHandler.of(maidInv, 0, maxContainerIndex);
-        return new MaidInvWrapper(maid, rangedWrapper);
+        updateAccessibleSlots();
+        if (backpackOnly == null) backpackOnly = new MaidInvWrapper(maid, accessibleSlots);
+        return backpackOnly;
     }
 
     /**
@@ -170,13 +229,24 @@ public class MaidItemManager {
      * @param handsFirst 是否将手持物品栏放在前面，放在前面会优先使用手持物品栏的物品
      */
     public CombinedResourceHandler<ItemVariant> getAvailableInv(boolean handsFirst) {
-        int maxContainerIndex = maid.getMaidBackpackType().getAvailableMaxContainerIndex();
-        var combinedInvWrapper = RangedResourceHandler.of(maidInv, 0, maxContainerIndex);
+        updateAccessibleSlots();
         if (handsFirst) {
-            return new MaidInvWrapper(maid, handsInvWrapper, combinedInvWrapper);
-        } else {
-            return new MaidInvWrapper(maid, combinedInvWrapper, handsInvWrapper);
+            if (handsThenBackpack == null) {
+                handsThenBackpack = new MaidInvWrapper(maid, handsInvWrapper, accessibleSlots);
+            }
+            return handsThenBackpack;
         }
+        if (backpackThenHands == null) {
+            backpackThenHands = new MaidInvWrapper(maid, accessibleSlots, handsInvWrapper);
+        }
+        return backpackThenHands;
+    }
+
+    private void updateAccessibleSlots() {
+        int size = maid.getMaidBackpackType().getAvailableMaxContainerIndex();
+        if (accessibleSlots != null && accessibleSlots.size() == size) return;
+        accessibleSlots = RangedResourceHandler.of(maidInv, 0, size);
+        backpackOnly = handsThenBackpack = backpackThenHands = null;
     }
 
     /**
@@ -194,7 +264,7 @@ public class MaidItemManager {
         }
         var availableInv = getAvailableInv(false);
         Block.getDrops(state, serverLevel, pos, blockEntity, maid, tool).forEach(stack -> {
-            ItemStack remindItemStack = ItemsUtil.insertItemStacked(availableInv, stack, false, null);
+            ItemStack remindItemStack = WorkInventory.store(maid, availableInv, stack, false, null);
             if (!remindItemStack.isEmpty()) {
                 Block.popResource(level, pos, remindItemStack);
             }
@@ -232,9 +302,10 @@ public class MaidItemManager {
                 return false;
             }
             var inv = getAvailableInv(false);
-            ItemStack inserted = ItemsUtil.insertItemStacked(inv, stack, simulate, null);
-            if (!inserted.isEmpty()) {
-                return false;
+            try (var tx = net.fabricmc.fabric.api.transfer.v1.transaction.Transaction.openOuter()) {
+                var rest = ItemsUtil.insertItemStacked(inv, stack, false, tx);
+                if (!rest.isEmpty() && !WorkInventory.storeOverflow(maid, rest, false, tx).isEmpty()) return false;
+                if (!simulate) tx.commit();
             }
             // 非模拟状态下，清除实体箭
             if (!simulate) {
@@ -249,6 +320,11 @@ public class MaidItemManager {
     }
 
     public boolean pickupItem(ItemEntity entityItem, boolean simulate) {
+        return pickupItem(entityItem, simulate, false);
+    }
+
+    public boolean pickupItem(ItemEntity entityItem, boolean simulate, boolean product) {
+        if (HanetsukiGame.reservedForOther(entityItem, maid)) return false;
         MaidPickupEvent.ItemResultPre event = new MaidPickupEvent.ItemResultPre(maid, entityItem, simulate);
         MaidPickupEvent.ITEM_RESULT_PRE.invoker().onItemResultPre(event);
         if (event.isCanceled()) {
@@ -258,13 +334,21 @@ public class MaidItemManager {
             // 获取实体的物品堆
             ItemStack itemstack = entityItem.getItem();
             // 检查物品是否合法
-            if (!MaidItemManager.canInsertItem(itemstack)) {
+            if (!canCarry(maid, itemstack)) {
                 return false;
             }
             // 获取数量，为后面方面用
             int count = itemstack.getCount();
             var inv = getAvailableInv(false);
-            itemstack = ItemsUtil.insertItemStacked(inv, itemstack, simulate, null);
+            if (product) {
+                itemstack = WorkInventory.store(maid, inv, itemstack, simulate, null);
+            } else {
+                itemstack = ItemsUtil.insertItemStacked(inv, itemstack, simulate, null);
+                if (!itemstack.isEmpty()) {
+                    // 普通拾取优先使用随身槽。模拟时不能再次计算已试装的空位。
+                    itemstack = WorkInventory.storeOverflow(maid, itemstack, simulate, null);
+                }
+            }
             if (count == itemstack.getCount()) {
                 return false;
             }
@@ -272,7 +356,8 @@ public class MaidItemManager {
                 // 这是向客户端同步数据用的，如果加了这个方法，会有短暂的拾取动画和音效
                 maid.take(entityItem, count - itemstack.getCount());
                 maid.tryPlayMaidPickupSound();
-                ItemStack copy = new ItemStack(itemstack.getItem(), count - itemstack.getCount());
+                ItemStack copy = entityItem.getItem().copyWithCount(count - itemstack.getCount());
+                maid.getBackpackManager().automation().pickedUp(copy);
                 // 如果遍历塞完后发现为空了
                 if (itemstack.isEmpty()) {
                     // 清除这个实体
@@ -299,19 +384,16 @@ public class MaidItemManager {
             maid.take(entityXPOrb, 1);
             maid.tryPlayMaidPickupSound();
 
-            // 普通的经验球可以修补护甲栏，主副手和女仆饰品栏
-            var allItems = new CombinedResourceHandler<>(armorInvWrapper, handsInvWrapper, maidBauble);
-            ItemStack itemstack = getRandomItemWithMendingEnchantments(allItems);
-            if (!itemstack.isEmpty() && itemstack.isDamaged()) {
-                /** itemstack.getXpRepairRatio()*/
-                int i = Math.min(entityXPOrb.getValue(), itemstack.getDamageValue());
-                ((ExperienceOrbAccessor) entityXPOrb).tlm$setValue(entityXPOrb.getValue() - (i / 2));
-                itemstack.setDamageValue(itemstack.getDamageValue() - i);
+            var gear = new CombinedResourceHandler<>(armorInvWrapper, handsInvWrapper, maidBauble);
+            giveRepairExperience(gear, entityXPOrb.getValue());
+            // 合并的球共享面值，每次拾取只结算一个，剩余的球保留原面值。
+            var orb = (ExperienceOrbAccessor) entityXPOrb;
+            int count = orb.tlm$count();
+            if (count <= 1) {
+                entityXPOrb.discard();
+            } else {
+                orb.tlm$setCount(count - 1);
             }
-            if (entityXPOrb.getValue() > 0) {
-                maid.setExperience(maid.getExperience() + entityXPOrb.getValue());
-            }
-            entityXPOrb.discard();
         }
     }
 
@@ -327,23 +409,14 @@ public class MaidItemManager {
             maid.tryPlayMaidPickupSound();
 
             // P 点则可以修补女仆身上所有的物品栏（包括背包）
-            var allItems = getAllInv();
-            ItemStack itemstack = getRandomItemWithMendingEnchantments(allItems);
-            int xpValue = EntityPowerPoint.transPowerValueToXpValue(powerPoint.getValue());
-            if (!itemstack.isEmpty() && itemstack.isDamaged()) {
-                /** itemstack.getXpRepairRatio()*/
-                int i = Math.min(xpValue, itemstack.getDamageValue());
-                xpValue -= (i / 2);
-                itemstack.setDamageValue(itemstack.getDamageValue() - i);
-            }
-            if (xpValue > 0) {
-                maid.setExperience(maid.getExperience() + xpValue);
-            }
+            giveRepairExperience(getAllInv(), EntityPowerPoint.transPowerValueToXpValue(powerPoint.getValue()));
             powerPoint.discard();
         }
     }
 
     public boolean canPickup(Entity pickupEntity, boolean checkInWater) {
+        if (!(pickupEntity instanceof ItemEntity || pickupEntity instanceof AbstractArrow
+                || pickupEntity instanceof ExperienceOrb || pickupEntity instanceof EntityPowerPoint)) return false;
         if (maid.isPickup()) {
             if (checkInWater && pickupEntity.isInWater()) {
                 return false;
@@ -364,6 +437,13 @@ public class MaidItemManager {
     }
 
     void pickupEntities() {
+        // 连续两次空查后，静止女仆每四刻错峰检查。移动、传送、上次捡到东西都立即恢复。
+        Vec3 position = maid.position();
+        if (!position.equals(emptyPickupPosition)) {
+            emptyPickupChecks = 0;
+        } else if (emptyPickupChecks >= 2 && ((maid.tickCount + maid.getId()) & 3) != 0) {
+            return;
+        }
         AABB pickupBox;
         AttributeInstance attribute = maid.getAttribute(InitAttribute.MAID_PICKUP_RANGE);
         if (attribute != null) {
@@ -373,7 +453,13 @@ public class MaidItemManager {
         }
 
         List<Entity> entityList = maid.level.getEntities(maid, pickupBox, maid::canPickup);
-        if (!entityList.isEmpty() && maid.isAlive()) {
+        if (entityList.isEmpty()) {
+            emptyPickupPosition = position;
+            emptyPickupChecks = Math.min(2, emptyPickupChecks + 1);
+            return;
+        }
+        emptyPickupPosition = null;
+        if (maid.isAlive()) {
             for (Entity entityPickup : entityList) {
                 // 如果是物品
                 if (entityPickup instanceof ItemEntity entity) {
@@ -441,18 +527,21 @@ public class MaidItemManager {
      *
      */
     void backCurrentHandItemStack(EntityMaid maid) {
-        // 先看看副手是否为空？
+        var hide = this.getHideInv();
         ItemStack offhandItem = maid.getItemInHand(InteractionHand.OFF_HAND);
         if (!offhandItem.isEmpty()) {
             var backpackInv = getAvailableBackpackInv();
-            ItemStack stack = ItemsUtil.insertItemStacked(backpackInv, offhandItem.copy(), false, null);
+            ItemStack stack = WorkInventory.store(maid, backpackInv, offhandItem.copy(), false, null);
             if (!stack.isEmpty()) {
+                // 吃喝前副手没有换下装备时，满包也能把余物留在原手。
+                if (hide.getAmountAsInt(0) == 0) {
+                    maid.setItemInHand(InteractionHand.OFF_HAND, stack);
+                    return;
+                }
                 ItemEntity itemEntity = new ItemEntity(maid.level(), maid.getX(), maid.getY() + 0.5, maid.getZ(), stack);
                 maid.level.addFreshEntity(itemEntity);
             }
         }
-        // 副手此时为空，那么插入我们的物品
-        var hide = this.getHideInv();
         ItemStack stack = ItemUtil.getStack(hide, 0);
         ItemStack output = ItemsUtil.extractItem(hide, 0, stack.getCount(), false, null);
         maid.setItemInHand(InteractionHand.OFF_HAND, output);
@@ -505,7 +594,7 @@ public class MaidItemManager {
                 int remaining = maid.getUseItemRemainingTicks();
                 int speed = (int) attribute.getValue();
                 // 原版还会减 1，且仅在恰好归零时完成消费。最后一步不能跳过零。
-                if (remaining > 0 && speed > remaining && usingItem.has(DataComponents.CONSUMABLE) && !usingItem.useOnRelease()) {
+                if (remaining > 0 && speed > remaining && (usingItem.has(DataComponents.CONSUMABLE) || MealItems.specialMeal(usingItem)) && !usingItem.useOnRelease()) {
                     speed = remaining;
                 }
                 maid.setUseItemRemainingTicks(remaining - speed + 1);
@@ -519,6 +608,8 @@ public class MaidItemManager {
         maidBauble.serialize(output.child(MAID_BAUBLE_INVENTORY_TAG));
         hideInv.serialize(output.child(MAID_HIDE_INVENTORY_TAG));
         taskInv.serialize(output.child(MAID_TASK_INVENTORY_TAG));
+        if (bucketHand != null) bucketHand.save(maid, output);
+        if (grip != null) grip.save(maid, output);
         if (maid.isUsingItem() && maid.isAlive()) {
             InteractionHand hand = maid.getUsedItemHand();
             ItemStack held = maid.getItemInHand(hand);
@@ -533,6 +624,8 @@ public class MaidItemManager {
     }
 
     void read(ValueInput input) {
+        grip = null;
+        tapWaitUntil = 0;
         maidInv.deserialize(input.childOrEmpty(MAID_INVENTORY_TAG));
         maidBauble.deserialize(input.childOrEmpty(MAID_BAUBLE_INVENTORY_TAG));
         hideInv.deserialize(input.childOrEmpty(MAID_HIDE_INVENTORY_TAG));
@@ -543,7 +636,7 @@ public class MaidItemManager {
         // 原地重读会替换装备，但原版仍引用旧栈，下一刻还会按物品类型沿用旧计时。
         // 只接管消耗品；匹配时直接绑定新栈，不重复触发开始或结束使用事件。
         boolean using = maid.isUsingItem();
-        if (using && !maid.getUseItem().has(DataComponents.CONSUMABLE)) {
+        if (using && !maid.getUseItem().has(DataComponents.CONSUMABLE) && !MealItems.specialMeal(maid.getUseItem())) {
             return;
         }
         boolean resumed = maid.isAlive() && input.child(ACTIVE_CONSUMPTION).map(this::resumeConsumption).orElse(false);
@@ -553,6 +646,7 @@ public class MaidItemManager {
     }
 
     private boolean canResume(ItemStack held, int remaining) {
+        if (MealItems.specialMeal(held)) return remaining > 0 && remaining <= held.getUseDuration(maid);
         var consumable = held.get(DataComponents.CONSUMABLE);
         return !held.isEmpty() && consumable != null && remaining > 0
                 && remaining <= consumable.consumeTicks() && held.getUseDuration(maid) == consumable.consumeTicks();
@@ -565,7 +659,7 @@ public class MaidItemManager {
             if (!hand.name().equals(name)) continue;
             // 装备才是存量，快照只用于核对数量和组件；没有进度的旧档不能从隐藏槽猜测动作。
             ItemStack held = maid.getItemInHand(hand);
-            if (canResume(held, remaining) && ItemStack.matches(held, use.read("Expected", ItemStack.CODEC).orElse(ItemStack.EMPTY))) {
+            if (canResume(held, remaining) && ItemStack.matches(held, use.read("Expected", SafeItemStacks.OPTIONAL).orElse(ItemStack.EMPTY))) {
                 maid.resumeConsumption(hand, remaining);
                 return true;
             }
@@ -599,6 +693,10 @@ public class MaidItemManager {
      */
     void handleExtraItemsCreatedOnUse(ItemStack convertedStack) {
         var availableInv = this.getAvailableInv(false);
+        if (WorkInventory.active(maid)) {
+            WorkInventory.give(maid, convertedStack);
+            return;
+        }
         try (Transaction tx = Transaction.openOuter()) {
             ItemVariant resource = ItemVariant.of(convertedStack);
             int insert = availableInv.insert(resource, convertedStack.count(), tx);
@@ -612,17 +710,40 @@ public class MaidItemManager {
         }
     }
 
-    private ItemStack getRandomItemWithMendingEnchantments(ResourceHandler<ItemVariant> handler) {
-        RegistryAccess access = maid.level.registryAccess();
-        List<ItemStack> stacks = Lists.newArrayList();
-        for (int i = 0; i < handler.size(); i++) {
-            ItemStack stackInSlot = ItemUtil.getStack(handler, i);
-            if (!stackInSlot.isEmpty() && getEnchantmentLevel(access, Enchantments.MENDING, stackInSlot) > 0
-                    && stackInSlot.isDamaged() && !stackInSlot.is(TagItem.MAID_MENDING_BLOCKLIST_ITEM)) {
-                stacks.add(stackInSlot);
+    private void giveRepairExperience(ResourceHandler<ItemVariant> inventory, int experience) {
+        if (!(maid.level() instanceof ServerLevel level) || experience <= 0) return;
+        int[] candidates = new int[inventory.size()];
+        int count = 0;
+        for (int slot = 0; slot < inventory.size(); slot++) {
+            ItemStack stack = ItemUtil.getStack(inventory, slot);
+            if (stack.isDamaged() && !stack.is(TagItem.MAID_MENDING_BLOCKLIST_ITEM)
+                    && EnchantmentHelper.has(stack, EnchantmentEffectComponents.REPAIR_WITH_XP)) {
+                candidates[count++] = slot;
             }
         }
-        return stacks.isEmpty() ? ItemStack.EMPTY : stacks.get(maid.getRandom().nextInt(stacks.size()));
+        while (experience > 0 && count > 0) {
+            int index = maid.getRandom().nextInt(count);
+            int slot = candidates[index];
+            candidates[index] = candidates[--count];
+            ItemVariant before = inventory.getResource(slot);
+            int amount = inventory.getAmountAsInt(slot);
+            ItemStack repaired = before.toStack(amount);
+            if (!repaired.isDamaged()) continue;
+            int capacity = EnchantmentHelper.modifyDurabilityToRepairFromXp(level, repaired, experience);
+            int repair = Math.min(capacity, repaired.getDamageValue());
+            if (repair <= 0) continue;
+            repaired.setDamageValue(repaired.getDamageValue() - repair);
+            // ItemVariant.toStack 返回副本。原槽替换和经验结算必须同时成功。
+            try (Transaction tx = Transaction.openOuter()) {
+                if (inventory.extract(slot, before, amount, tx) != amount
+                        || inventory.insert(slot, ItemVariant.of(repaired), amount, tx) != amount) continue;
+                tx.commit();
+            }
+            experience -= (int) ((long) repair * experience / capacity);
+        }
+        if (experience > 0) {
+            maid.setExperience((int) Math.min(Integer.MAX_VALUE, (long) maid.getExperience() + experience));
+        }
     }
 
     private boolean isNetheriteArmor(ItemStack stack) {

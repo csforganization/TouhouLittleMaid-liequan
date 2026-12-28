@@ -299,6 +299,56 @@ public class RecipeGenerator extends RecipeProvider {
                 .requires(Items.HOPPER)
                 .save(recipeOutput);
 
+        AltarRecipeBuilder.shapeless(items, InitItems.IBUKI_GOURD)
+                .fullPower()
+                .requires(Items.HEART_OF_THE_SEA)
+                .requires(Items.NAUTILUS_SHELL)
+                .requires(Items.SPONGE)
+                .requires(Items.PUMPKIN)
+                .requires(Items.CAULDRON)
+                .requires(Items.HOPPER)
+                .save(recipeOutput);
+
+        AltarRecipeBuilder.shapeless(items, InitItems.MINI_HAKKERO)
+                .fullPower()
+                .requires(Items.NETHERITE_INGOT)
+                .requires(Items.BLAZE_ROD)
+                .requires(Items.FIRE_CHARGE)
+                .requires(Items.BLAST_FURNACE)
+                .requires(Items.CRYING_OBSIDIAN)
+                .requires(Items.COMPARATOR)
+                .save(recipeOutput);
+
+        AltarRecipeBuilder.shapeless(items, InitItems.ALICE_DOLL)
+                .fullPower()
+                .requires(Items.TOTEM_OF_UNDYING)
+                .requires(Items.ARMOR_STAND)
+                .requires(Items.STRING)
+                .requires(Items.WOOL.red())
+                .requires(Items.OBSERVER)
+                .requires(Items.CRAFTER)
+                .save(recipeOutput);
+
+        AltarRecipeBuilder.shapeless(items, InitItems.INVENTORY_ASTROLABE)
+                .fullPower()
+                .requires(Items.RECOVERY_COMPASS)
+                .requires(Items.SHULKER_SHELL)
+                .requires(Items.ENDER_EYE)
+                .requires(Items.LODESTONE)
+                .requires(Items.AMETHYST_BLOCK)
+                .requires(Items.HOPPER)
+                .save(recipeOutput);
+
+        AltarRecipeBuilder.shapeless(items, InitItems.RECALL_BELL)
+                .fullPower()
+                .requires(Items.BELL)
+                .requires(Items.RECOVERY_COMPASS)
+                .requires(Items.ECHO_SHARD)
+                .requires(Items.ENDER_EYE)
+                .requires(Items.GHAST_TEAR)
+                .requires(Items.NETHER_STAR)
+                .save(recipeOutput);
+
         AltarRecipeBuilder.shapeless(items, InitItems.SERVANT_BELL)
                 .power(0.2F)
                 .requires(2, ConventionalItemTags.GOLD_INGOTS)

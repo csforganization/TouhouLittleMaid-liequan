@@ -52,7 +52,7 @@ public class SwitchFollowStateTool implements ITool<SwitchFollowStateTool.Result
     public LLMCallback onCall(String toolId, Result result, LLMCallback callback) {
         EntityMaid maid = callback.getMaid();
         boolean enableHome = !result.follow;
-        if (maid.isHomeModeEnable() == enableHome) {
+        if (maid.isHomeModeEnable() == enableHome && (enableHome || !maid.isMaidInSittingPose())) {
             return callback.addToolResult(enableHome ? "Already stopped following" : "Already following the owner", toolId);
         }
         String reply = switch (maid.getSchedulePos().changeHomeMode(maid, enableHome)) {

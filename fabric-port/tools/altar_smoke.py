@@ -16,6 +16,7 @@ PLATFORM_ITEMS = '@e[type=minecraft:item,x=8,y=80,z=8,distance=..16]'
 UID = '[I; 26, 2, 28, 1234]'
 MATERIALS = ('minecraft:lapis_lazuli', 'minecraft:gold_ingot', 'minecraft:redstone', 'minecraft:iron_ingot', 'minecraft:coal')
 SAMPLES = {
+    '#touhou_little_maid:altar/shulker_boxes': 'blue_shulker_box', '#touhou_little_maid:altar/bundles': 'red_bundle',
     '#c:chests/wooden': 'chest', '#c:crops/nether_wart': 'nether_wart', '#c:dusts/redstone': 'redstone',
     '#c:ender_pearls': 'ender_pearl', '#c:feathers': 'feather', '#c:gems/diamond': 'diamond',
     '#c:gems/emerald': 'emerald', '#c:gems/lapis': 'lapis_lazuli', '#c:glass_panes': 'glass_pane',
@@ -189,6 +190,11 @@ def altar_items(game, client, recipes):
     # Replace just one ingredient at a time. The same five items must still work on correction.
     bad = {'extinguisher': ('minecraft:iron_ingot', 'minecraft:orange_dye'),
            'camera': ('minecraft:quartz_block', 'minecraft:smooth_quartz'),
+           'recall_bell': ('minecraft:recovery_compass', 'minecraft:compass'),
+           'ibuki_gourd': ('minecraft:heart_of_the_sea', 'minecraft:prismarine_crystals'),
+           'mini_hakkero': ('minecraft:netherite_ingot', 'minecraft:netherite_scrap'),
+           'alice_doll': ('minecraft:totem_of_undying', 'minecraft:gold_ingot'),
+           'inventory_astrolabe': ('minecraft:recovery_compass', 'minecraft:compass'),
            'mute_bauble': ('minecraft:clay_ball', 'minecraft:white_wool'),
            'nimble_fabric': ('minecraft:white_wool', 'minecraft:ender_pearl')}
     checked = 1  # Furnace backpack already checked at insufficient and sufficient power.
@@ -196,8 +202,12 @@ def altar_items(game, client, recipes):
         if kind != 'altar' or result in ('touhou_little_maid:maid', 'touhou_little_maid:box',
                                          'minecraft:lightning_bolt', 'touhou_little_maid:furnace_backpack'):
             continue
+        if result == 'touhou_little_maid:scarlet_chef_hat':
+            continue  # This world deliberately has no Kaleidoscope Cookery.
         require(count == 1, f'Review result count: {result}')
         name = result.split(':')[1]
+        if cost == 'max':
+            cost = 5.0  # This world uses the default player cap.
         # Interleave inputs to exercise the old 1+1 shortcut and unordered six-post matching.
         materials = [sample(k, result) for i in range(max(inputs.values())) for k in inputs if i < inputs[k]]
         wrong = bad.get(name)
@@ -219,7 +229,7 @@ def altar_items(game, client, recipes):
         finish_item(game, client, result, cost, materials, wrong and wrong[1])
         print('PASS: altar', name, 'cost', cost, 'rejected', wrong and wrong[1])
         checked += 1
-    require(checked == 46, f'Unexpected altar item count: {checked}')
+    require(checked == 51, f'Unexpected altar item count: {checked}')
 
 
 def reload_tags(game, client, work):
@@ -232,7 +242,7 @@ def reload_tags(game, client, work):
     (tags / 'leathers.json').write_text(json.dumps({'values': ['minecraft:rabbit_hide']}))
     game.command('reload', r'Loaded \d+ recipes')
     request(game, client, 'TAGS APPEND')
-    print('PASS: 49 synchronized recipes, quartz and leather extensions visible after reload')
+    print('PASS: 54 synchronized recipes, quartz and leather extensions visible after reload')
     return tags / 'storage_blocks/quartz.json'
 
 
@@ -483,7 +493,7 @@ def run():
                 repeat_box(game, client)
                 creative_preview(game, client, work)
     require(clients.sessions == 2 and len(clients.players) == 1, 'Did not reuse player across restart')
-    print('PASS: 49 altar and 12 table recipes, reloaded tags, five saved posts, boxed maid, one headless client JVM')
+    print('PASS: 54 altar and 12 table recipes, reloaded tags, five saved posts, boxed maid, one headless client JVM')
 
 
 if __name__ == '__main__':

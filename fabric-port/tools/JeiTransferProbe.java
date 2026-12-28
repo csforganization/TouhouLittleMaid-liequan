@@ -175,6 +175,23 @@ public final class JeiTransferProbe implements ClientModInitializer {
         runtime.getRecipesGui().showRecipes(rm.getRecipeCategory(type), List.of(recipe), List.of());
     }
 
+    static boolean openAltar(Minecraft mc, String item) {
+        if (mc.gui.screen() != null || mc.gui.overlay() != null || Internal.getOptionalJeiRuntime().isEmpty()) return false;
+        var runtime = Internal.getJeiRuntime();
+        var recipes = runtime.getRecipeManager().createRecipeLookup(AltarRecipeCategory.TYPE).get().toList();
+        var prices = recipes.stream().filter(r -> r.value().cost().full())
+                .map(r -> id(r.value().getResult().create())).collect(java.util.stream.Collectors.toSet());
+        if (recipes.size() != 55 || prices.size() != 6 || !prices.contains("touhou_little_maid:" + item)) {
+            throw new AssertionError("Wrong altar catalog " + recipes.size() + " prices=" + prices);
+        }
+        mc.gui.toastManager().clear();
+        mc.gui.hud.getChat().clearMessages(false);
+        show(runtime, AltarRecipeCategory.TYPE, r -> r.value().cost().full()
+                && id(r.value().getResult().create()).equals("touhou_little_maid:" + item));
+        mouse(mc, 1, 1, false);
+        return true;
+    }
+
     private static IRecipeLayoutWithButtons<?> layout(RecipesGui gui) {
         var area = gui.getArea();
         for (int y = area.getY(); y < area.getY() + area.getHeight(); y += 8) {
@@ -353,6 +370,9 @@ public final class JeiTransferProbe implements ClientModInitializer {
                     mouse(mc, rect.getX() + button.getX() + button.getWidth() / 2,
                             rect.getY() + button.getY() + button.getHeight() / 2, args[0].equals("PLUS"));
                 }
+            }
+            case "ALTAR" -> {
+                if (!openAltar(mc, args[1])) return;
             }
             case "SHOW" -> {
                 if (!(screen instanceof AbstractContainerScreen<?>)) return;

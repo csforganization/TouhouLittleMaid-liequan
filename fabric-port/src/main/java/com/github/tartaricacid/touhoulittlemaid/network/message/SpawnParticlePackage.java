@@ -41,7 +41,7 @@ public record SpawnParticlePackage(int entityId, Type particleType, int delayTic
         /**
          * 粒子类型
          */
-        EXPLOSION, BUBBLE, HEART, RANK_UP, HEAL;
+        EXPLOSION, BUBBLE, HEART, RANK_UP, HEAL, RECALL_BELL;
         public static final IntFunction<Type> BY_ID =
                 ByIdMap.continuous(
                         Type::ordinal,

@@ -57,14 +57,14 @@ public class SwitchSitTool implements ITool<SwitchSitTool.Result> {
             if (isSitting) {
                 return callback.addToolResult("Already sitting", toolId);
             }
-            maid.setInSittingPose(true);
+            maid.setStandby(true);
             return callback.addToolResult("Success sitting", toolId);
         }
 
         if (!isSitting) {
             return callback.addToolResult("Already standing", toolId);
         }
-        maid.setInSittingPose(false);
+        maid.setStandby(false);
         return callback.addToolResult("Success standing", toolId);
     }
 

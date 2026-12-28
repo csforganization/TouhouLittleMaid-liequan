@@ -22,7 +22,7 @@ public record SaveSwitcherDataPackage(BlockPos pos,
             ByteBufCodecs.collection(
                     ArrayList::new,
                     BlockEntityModelSwitcher.ModeInfo.MODE_INFO_STREAM_CODEC,
-                    1024);
+                    BlockEntityModelSwitcher.MAX_ROWS);
 
     public static final StreamCodec<ByteBuf, SaveSwitcherDataPackage> STREAM_CODEC = StreamCodec.composite(
             BlockPos.STREAM_CODEC,

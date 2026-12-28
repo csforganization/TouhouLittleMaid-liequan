@@ -57,6 +57,7 @@ public record GomokuServerPackage(BlockPos pos, Point point, UUID requestId) imp
                 if (statue == Statue.IN_PROGRESS) {
                     gomoku.setPlayerTurn(true);
                 }
+                gomoku.match().moved(sender, maid, maid, statue == Statue.WIN, statue != Statue.IN_PROGRESS);
                 gomoku.refresh();
             }
         });

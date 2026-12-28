@@ -1,6 +1,7 @@
 package com.github.tartaricacid.touhoulittlemaid.client.event;
 
 
+import com.github.tartaricacid.touhoulittlemaid.client.gui.item.ChefHatScreen;
 import com.github.tartaricacid.touhoulittlemaid.crafting.AltarRecipe;
 import com.github.tartaricacid.touhoulittlemaid.init.InitRecipes;
 import net.fabricmc.fabric.api.recipe.v1.sync.SynchronizedRecipes;
@@ -15,6 +16,7 @@ public class ClientRecipeEvent {
 
     public static void onRecipeReceived(Minecraft client, SynchronizedRecipes recipes) {
         update(List.copyOf(recipes.getAllOfType(InitRecipes.ALTAR_RECIPE)));
+        if (client.gui.screen() instanceof ChefHatScreen book) book.recipesChanged();
     }
 
     public static void clear() {

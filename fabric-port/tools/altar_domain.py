@@ -10,6 +10,7 @@ CASES = {
     'empty': ([], 0), 'price': (['clock'], -1.5), 'free': (['compass'], 0),
     'one': (['sugar'], 0.5), 'six': (['sponge'] * 6, 0.25), 'overflow': (['feather'], 1e99),
     'seven': (['string'] * 7, 0.25), 'costly': (['paper'], 6),
+    'all': (['sea_pickle'], 'max'), 'mistyped': (['snowball'], 'maximum'), 'reserved': (['stick'], -1),
 }
 
 
@@ -27,7 +28,7 @@ def trial(game, i):
     while True:
         match = game.expect(r'TLM_CUSTOM (\w+) (\d+) (\S+)|TLM_BASE (\d+)|Unexpected error|An unexpected error')
         if match[1] is None:
-            require(match[4] == '49', 'Missing builtin recipe or probe failed')
+            require(match[4] == '54', 'Missing builtin recipe or probe failed')
             break
         custom[match[1]] = (int(match[2]), float(match[3]))
     line = game.expect(r'TLM_DOMAIN (\d+) power=(\S+) stored=(\d+) returned=(\d+) result=\[(.*)\]|Unexpected error|An unexpected error')
@@ -37,13 +38,16 @@ def trial(game, i):
 
 def validate(rows):
     result = 'touhou_little_maid:furnace_backpack*1'
-    valid = {k: (len(v), p) for k, (v, p) in CASES.items() if 1 <= len(v) <= 6 and 0 <= p <= 3.4028235e38}
+    valid = {k: (len(v), 5 if p == 'max' else p) for k, (v, p) in CASES.items()
+             if 1 <= len(v) <= 6 and (p == 'max' or isinstance(p, (float, int)) and 0 <= p <= 3.4028235e38)}
     expected = [(4.5, 0, 1, ''), (4.5, 1, 0, ''), (4.5, 0, 0, result), (4, 0, 0, result),
                 (4.25, 0, 0, result), (4.5, 1, 0, ''), (4.5, 6, 0, ''), (4, 0, 0, result),
-                (4.5, 1, 0, ''), (4.3, 0, 0, result)]
+                (4.5, 1, 0, ''), (4.3, 0, 0, result),
+                (0, 0, 0, result), (3, 0, 0, result), (2.5, 1, 0, ''), (0, 0, 0, result),
+                (5, 1, 0, ''), (8, 1, 0, ''), (0, 0, 0, result)]
     errors = []
     for i, ((entries, actual), want) in enumerate(zip(rows, expected, strict=True)):
-        keys = valid if i < 7 else valid | {'price': (1, 0.5)} if i == 7 else {}
+        keys = valid if i < 7 else {} if i in (8, 9, 15) else valid | {'price': (1, 0.5)}
         if entries != keys or actual != want:
             errors.append((i, sorted(entries.items() ^ keys.items()), actual, want))
     require(not errors, f'Altar domain mismatch: {errors}')
@@ -74,9 +78,21 @@ def run():
         write(folder, template, 'price', ['clock'], 0.5)
         game.command('reload', r'Loaded \d+ advancements')
         rows.append(trial(game, 7))
+        # Same id, ingredients and displayed default price. Only the payment rule changes.
+        dynamic = [trial(game, 10)]
+        write(folder, template, 'all', ['sea_pickle'], 5)
+        game.command('reload', r'Loaded \d+ advancements')
+        dynamic.extend(trial(game, i) for i in (11, 12))
+        write(folder, template, 'all', ['sea_pickle'], 'max')
+        game.command('reload', r'Loaded \d+ advancements')
+        dynamic.extend(trial(game, i) for i in (13, 14))
+        full_again = trial(game, 16)
         game.command('datapack disable "file/domain"', r'Loaded \d+ advancements')
         rows.extend(trial(game, i) for i in (8, 9))
+        rows.extend(dynamic)
+        rows.extend((trial(game, 15), full_again))
     validate(rows)
+    print('PASS: same altar recipe max -> 5 -> max -> removed, actual 2.5 and 8 P limits')
 
 
 if __name__ == '__main__':

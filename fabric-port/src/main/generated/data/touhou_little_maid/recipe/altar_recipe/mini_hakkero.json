@@ -1,0 +1,17 @@
+{
+  "type": "touhou_little_maid:altar_recipe",
+  "entity": "minecraft:item",
+  "ingredients": [
+    "minecraft:netherite_ingot",
+    "minecraft:blaze_rod",
+    "minecraft:fire_charge",
+    "minecraft:blast_furnace",
+    "minecraft:crying_obsidian",
+    "minecraft:comparator"
+  ],
+  "lang": "jei.touhou_little_maid.altar_craft.item_craft.result",
+  "power": "max",
+  "result": {
+    "id": "touhou_little_maid:mini_hakkero"
+  }
+}

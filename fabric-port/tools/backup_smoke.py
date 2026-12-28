@@ -82,10 +82,10 @@ def unreadable_nbt():
 
 
 def check_read_failure(game, path, cause):
-    # The reader logs the file and the exception on consecutive lines. Do not count an
+    # Log only the affected file and error class. Exception messages can contain saved data. Do not count an
     # unrelated rejection (e.g. a missing maid identity) as a successful quota check.
     suffix = re.escape(f'{path.parent.name}/{path.name}')
-    require(re.search(rf'{suffix}\n[\w.]+\.{cause}:', game.log.read_text()),
+    require(re.search(rf'{suffix} \({cause}\)', game.log.read_text()),
             f'Expected {cause} reading {path}; inspect {game.log}')
 
 
@@ -211,6 +211,66 @@ def check_long_interval(artifact):
     check_queued_stop(work, cp, port)
 
 
+def check_backup_pages(game, client, index, snapshot, raw, key, names):
+    """Exercise both pagers through one live connection, without creating or consuming a photo."""
+    folder = snapshot.parent
+    original = index.read_bytes()
+    saved = snapshot.read_bytes()
+    copies = []
+    page = 'tlm backup page @s '
+    maid = identifier(MAID_ID)
+    require(key.decode() == maid and raw.count(key) == 1, 'Expected one source entry')
+    uuids = [maid] + [str(uuid.UUID(int=2200 + i)) for i in range(49)]
+    body = raw[3:-1]
+    expanded = raw[:3] + b''.join(body.replace(key, uid.encode()) for uid in reversed(uuids)) + raw[-1:]
+    try:
+        index.write_bytes(gzip.compress(expanded))
+        for i in range(47):
+            name = f'2001-02-03-04-05-{i:02d}.dat' if i else '2001-02-03 \\ "archive".dat'
+            path = folder / name
+            with path.open('xb') as stream:
+                copies.append(path)
+                stream.write(saved)
+        files = sorted([*names, *(f.name for f in copies)], reverse=True)
+        requests = []
+        def escaped(name):
+            return name.replace('\\', '\\\\').replace('"', '\\"')
+
+        for suffix, links, header in [
+                ('', [f'/{GET} {uid}' for uid in uuids], 'player'),
+                (' ' + maid, [f'/{GET} {maid} "{escaped(name)}"' for name in files], 'maid')]:
+            for requested in (1, 2, 3, 2147483647):
+                number = min(requested, 3)
+                command = GET + suffix if requested == 1 else page + str(requested) + suffix
+                expected = links[(number - 1) * 24:number * 24]
+                if number > 1:
+                    expected += [f'/{page}{number - 1}{suffix}']
+                if number < 3:
+                    expected += [f'/{page}{number + 1}{suffix}']
+                requests.append((command, header, expected))
+        # A final header bounds the last page. The next test uses a separate reply key.
+        client.send(requests[0][0])
+        client.expect(MESSAGE + r'player\.separator')
+        for (_, _, expected), (next_cmd, next_header, _) in zip(requests, requests[1:] + [(GET, 'player', [])]):
+            client.send(next_cmd)
+            seen = []
+            while True:
+                result = client.expect(r'TLM_BACKUP click=(.+)|' + MESSAGE + next_header + r'\.separator')
+                if result[1] is None:
+                    break
+                seen.append(result[1])
+            require(seen == expected, f'Wrong page links {len(seen)}/{len(expected)}: {seen[:2]}')
+        require(inventory_count(game, PHOTO) == 0, 'Listing pages granted a photo')
+        print('PASS: 50 maids and 50 snapshots, 24/24/2, ordered links, previous, next and INT_MAX', flush=True)
+    finally:
+        index.write_bytes(original)
+        for path in copies:
+            require(path.parent == folder and path.is_file() and not path.is_symlink() and path.read_bytes() == saved,
+                    'Unexpected page fixture change')
+            path.unlink()
+    require(sorted((p.name for p in folder.glob('*.dat')), reverse=True) == names, 'Page fixture not restored')
+
+
 def check_backup_inputs(game, client, names):
     """Only swap files on the disposable server with scheduled ticks frozen after restart."""
     folder = backups(game.cwd.parent, OWNER, MAID_ID)
@@ -231,6 +291,7 @@ def check_backup_inputs(game, client, names):
     reply = MESSAGE + r'(player\.no_data|player\.separator|file\.not_found|file\.success)|TLM_BACKUP key=command\.failed'
     game.command('tick freeze', 'The game is frozen')
     try:
+        check_backup_pages(game, client, index, snapshot, raw, key, names)
         for stage, payload, cause in unreadable_nbt():
             for path, command, expected in [(snapshot, get_file, 'file.not_found'), (index, GET, 'player.no_data')]:
                 path.write_bytes(payload)
@@ -241,7 +302,7 @@ def check_backup_inputs(game, client, names):
                 check_read_failure(game, path, cause)
                 path.write_bytes(saved if path == snapshot else original)
             print(f'PASS: {stage} ({cause}) snapshot and index refused, no photo, both files unchanged')
-        rejected_key = 'Ignoring malformed maid UUID in backup index: ' + '!' * len(key)
+        rejected_key = 'Ignoring 1 invalid maid backup index entries for ' + identifier(OWNER)
         for stage, payload in [('corrupt', bad), ('mixed', mixed)]:
             # Both listings read the index. Fetching a named snapshot checks its own identity instead.
             before = game.log.read_text().count(rejected_key)
@@ -258,6 +319,7 @@ def check_backup_inputs(game, client, names):
                 retrieve(game, client, names, 'mixed index')
             game.command(f'clear TlmTest {PHOTO}', 'Removed 1 item')
             require(game.log.read_text().count(rejected_key) > before, f'{stage}: did not encounter malformed key')
+            require('!' * len(key) not in game.log.read_text(), 'Malformed index key leaked')
             require(index.read_bytes() == compressed and snapshot.read_bytes() == saved,
                     f'{stage}: index or snapshot changed during retrieval')
     finally:
@@ -537,6 +599,7 @@ def recover(game, client, names, misplaced):
     require(entity_data_for(game, 'TlmTest', 'UUID') == OWNER, 'Unexpected offline test identity')
     game.command('clear TlmTest', 'Removed|No items were found')
     client.command(f'{GET} {identifier(MAID_ID)} "{names[0]}"', r'TLM_BACKUP key=command\.unknown\.(command|argument)')
+    client.command('tlm backup page @s 2', r'TLM_BACKUP key=command\.unknown\.(command|argument)')
     require(inventory_count(game, PHOTO) == 0, 'Non-operator received a backup')
     game.command('op TlmTest', 'Made TlmTest a server operator')
     check_delivery(game, client, names[-1])

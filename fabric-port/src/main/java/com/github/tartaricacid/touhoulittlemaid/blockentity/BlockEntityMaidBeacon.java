@@ -4,11 +4,14 @@ import com.github.tartaricacid.touhoulittlemaid.config.subconfig.MiscConfig;
 import com.github.tartaricacid.touhoulittlemaid.entity.item.EntityPowerPoint;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.init.InitBlocks;
+import com.github.tartaricacid.touhoulittlemaid.init.InitDataComponent;
 import com.github.tartaricacid.touhoulittlemaid.item.ItemMaidBeacon;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacyRecord;
 import com.mojang.serialization.Codec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Holder;
 import net.minecraft.core.HolderLookup;
+import net.minecraft.core.component.DataComponentGetter;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.Mth;
@@ -82,6 +85,7 @@ public class BlockEntityMaidBeacon extends BlockEntityBase {
         AABB inflate = new AABB(getBlockPos()).inflate(range, range, range);
         List<EntityPowerPoint> list = world.getEntitiesOfClass(EntityPowerPoint.class, inflate, Entity::isAlive);
         for (EntityPowerPoint powerPoint : list) {
+            if (powerPoint.value <= 0) continue;
             float addNum = this.getStoragePower() + powerPoint.value / 100.0f;
             if (addNum <= this.getMaxStorage()) {
                 this.setStoragePower(addNum);
@@ -92,6 +96,12 @@ public class BlockEntityMaidBeacon extends BlockEntityBase {
                 powerPoint.discard();
             }
         }
+    }
+
+    @Override
+    protected void applyImplicitComponents(DataComponentGetter components) {
+        super.applyImplicitComponents(components);
+        components.get(InitDataComponent.STORAGE_DATA_TAG);
     }
 
     @Override
@@ -113,9 +123,15 @@ public class BlockEntityMaidBeacon extends BlockEntityBase {
     @Override
     public void loadAdditional(ValueInput input) {
         super.loadAdditional(input);
-        potionIndex = input.getIntOr(POTION_INDEX_TAG, -1);
-        storagePower = input.read(STORAGE_POWER_TAG, Codec.FLOAT).orElse(0f);
-        overflowDelete = input.getBooleanOr(OVERFLOW_DELETE_TAG, false);
+        var raw = LegacyRecord.source(input);
+        if (raw != null) readValues(raw);
+        else {
+            int index = input.getIntOr(POTION_INDEX_TAG, -1);
+            float power = input.getFloatOr(STORAGE_POWER_TAG, 0f);
+            storagePower = Float.isFinite(power) && power >= 0 ? power : 0;
+            potionIndex = index >= -1 && index < BeaconEffect.COUNT && storagePower == power ? index : -1;
+            overflowDelete = input.getBooleanOr(OVERFLOW_DELETE_TAG, false);
+        }
         if (level != null && level.isClientSide()) {
             syncedCost = input.getFloatOr(EFFECT_COST_TAG, syncedCost);
             syncedCapacity = input.getFloatOr(MAX_STORAGE_TAG, syncedCapacity);
@@ -123,9 +139,21 @@ public class BlockEntityMaidBeacon extends BlockEntityBase {
     }
 
     public void loadData(CompoundTag data) {
-        potionIndex = data.getInt(POTION_INDEX_TAG).orElse(-1);
-        storagePower = data.getFloat(STORAGE_POWER_TAG).orElse(0f);
-        overflowDelete = data.getBoolean(OVERFLOW_DELETE_TAG).orElse(false);
+        loadHeldData(data);
+        readValues(data);
+    }
+
+    private void readValues(CompoundTag data) {
+        boolean index = !data.contains(POTION_INDEX_TAG) || LegacyRecord.integer(data.get(POTION_INDEX_TAG), -1, BeaconEffect.COUNT - 1);
+        float power = data.getFloatOr(STORAGE_POWER_TAG, data.contains(STORAGE_POWER_TAG) ? Float.NaN : 0);
+        boolean amount = Float.isFinite(power) && power >= 0;
+        boolean discard = !data.contains(OVERFLOW_DELETE_TAG) || LegacyRecord.integer(data.get(OVERFLOW_DELETE_TAG), 0, 1);
+        boolean valid = index && amount && discard;
+        if (!valid) holdFields(data, POTION_INDEX_TAG, STORAGE_POWER_TAG, OVERFLOW_DELETE_TAG);
+        potionIndex = valid ? data.getIntOr(POTION_INDEX_TAG, -1) : -1;
+        // 保留降低配置上限之前已存入的余额。异常时先停止消耗和溢出删除。
+        storagePower = amount ? power : 0;
+        overflowDelete = valid && data.getBooleanOr(OVERFLOW_DELETE_TAG, false);
     }
 
     @Override
@@ -141,7 +169,7 @@ public class BlockEntityMaidBeacon extends BlockEntityBase {
     }
 
     public void setPotionIndex(int potionIndex) {
-        this.potionIndex = potionIndex;
+        this.potionIndex = potionIndex >= -1 && potionIndex < BeaconEffect.COUNT ? potionIndex : -1;
         this.refresh();
     }
 
@@ -184,6 +212,8 @@ public class BlockEntityMaidBeacon extends BlockEntityBase {
         RESISTANCE(MobEffects.RESISTANCE),
         REGENERATION(MobEffects.REGENERATION);
 
+        private static final BeaconEffect[] EFFECTS = values();
+        private static final int COUNT = EFFECTS.length;
         private final Holder<MobEffect> effect;
 
         BeaconEffect(Holder<MobEffect> effect) {
@@ -191,7 +221,7 @@ public class BlockEntityMaidBeacon extends BlockEntityBase {
         }
 
         public static BeaconEffect getEffectByIndex(int index) {
-            return values()[Mth.clamp(0, index, values().length - 1)];
+            return EFFECTS[Mth.clamp(index, 0, COUNT - 1)];
         }
 
         public Holder<MobEffect> getEffect() {

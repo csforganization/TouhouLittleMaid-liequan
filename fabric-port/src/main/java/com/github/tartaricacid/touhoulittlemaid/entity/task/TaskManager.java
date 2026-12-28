@@ -1,5 +1,6 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.task;
 
+import com.github.tartaricacid.touhoulittlemaid.config.ServerConfig;
 import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
 import com.github.tartaricacid.touhoulittlemaid.api.ILittleMaid;
 import com.github.tartaricacid.touhoulittlemaid.api.task.IMaidTask;
@@ -55,6 +56,8 @@ public final class TaskManager {
         manager.add(new TaskFishing());
         manager.add(new TaskExtinguishing());
         manager.add(new TaskBoardGames());
+        manager.add(new TaskCollectLiquid());
+        manager.add(new TaskCooking());
         for (ILittleMaid littleMaid : TouhouLittleMaid.EXTENSIONS) {
             littleMaid.addMaidTask(manager);
         }
@@ -90,7 +93,7 @@ public final class TaskManager {
     public static List<IMaidTask> getNotHiddenTaskList(EntityMaid maid) {
         List<IMaidTask> result = Lists.newArrayList();
         for (IMaidTask task : TASK_INDEX) {
-            if (!task.isHidden(maid)) {
+            if (!ServerConfig.taskDisabled(task.getUid().toString()) && !task.isHidden(maid)) {
                 result.add(task);
             }
         }

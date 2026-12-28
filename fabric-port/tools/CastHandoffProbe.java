@@ -108,16 +108,26 @@ public final class CastHandoffProbe implements DedicatedServerModInitializer {
             if (hook.attempt == 2) cast.startNow(level, maid);
             if (hook.attempt == 3) maid.stopRiding();
         });
+        // This fixture runs inside a single frozen server command. Advance only the maid's action clock.
+        second.reel(level);
+        require(calls[0] == 0 && !second.isRemoved() && maid.fishing == second, "same-tick reel");
+        maid.tickCount += 4;
+        second.reel(level);
+        require(calls[0] == 0 && !second.isRemoved() && maid.fishing == second, "overlapping swing");
+        maid.tickCount++;
         second.reel(level);
         Hook third = rod.last;
         require(rod.casts == 3 && second.isRemoved() && maid.fishing == third && !third.isRemoved(), "handoff");
         second.onClientRemoval();
         require(maid.fishing == third, "late cleanup");
         third.reel(level);
+        require(calls[0] == 1 && !third.isRemoved() && maid.fishing == third, "recast swing");
+        maid.tickCount += 5;
+        third.reel(level);
         var area = maid.getBoundingBox().inflate(6);
         require(calls[0] == 2 && third.isRemoved() && !maid.hasFishingHook() && !maid.isPassenger()
                 && maid.getMainHandItem().getDamageValue() == 0 && level.getEntitiesOfClass(ItemEntity.class, area).isEmpty()
                 && level.getEntitiesOfClass(ExperienceOrb.class, area).isEmpty(), "replaced/dismounted reward");
-        System.out.println("TLM_HANDOFF retry, callback recast, old cleanup, dismount: 0 damage 0 loot 0 XP");
+        System.out.println("TLM_HANDOFF retry, no early reel, callback recast, old cleanup, dismount: 0 damage 0 loot 0 XP");
     }
 }

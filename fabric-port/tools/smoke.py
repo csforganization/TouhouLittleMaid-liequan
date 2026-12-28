@@ -36,6 +36,19 @@ POWER = '"fabric:attachments"."touhou_little_maid:power".power'
 TOMB_LOOT = ('touhou_little_maid:tank_backpack', 'touhou_little_maid:film', 'minecraft:lava_bucket')
 
 
+def fixture_directory():
+    # For large local comparisons a dedicated temporary filesystem can hold the disposable worlds.
+    # Keep the default under build and never use a shared or linked directory as the private parent.
+    base = os.environ.get('TLM_TEST_DIRECTORY')
+    if not base:
+        return ROOT / 'build'
+    folder = Path(base)
+    require(folder.is_absolute() and folder.resolve(strict=True) == folder and folder.is_dir()
+            and folder.stat().st_uid == os.getuid() and folder.stat().st_mode & 0o077 == 0,
+            'TLM_TEST_DIRECTORY must be an existing private directory owned by this user')
+    return folder
+
+
 def check_test_space():
     """Fail before staging or launching; return free bytes on the fixture volume for the soak log."""
     def check(path, minimum_mib):
@@ -49,7 +62,9 @@ def check_test_space():
 
     # A project-local TMPDIR does not cover all JVM startup files or X11 sockets.
     check('/tmp', MIN_TMP_FREE_MIB)
-    return check(ROOT / 'build', MIN_TEST_FREE_GIB * 1024)
+    build_free = check(ROOT / 'build', MIN_TEST_FREE_GIB * 1024)
+    directory = fixture_directory()
+    return build_free if directory == ROOT / 'build' else check(directory, MIN_TEST_FREE_GIB * 1024)
 
 
 def cached(coordinate):
@@ -62,7 +77,7 @@ def cached(coordinate):
 
 
 def fabric(side):
-    loader = cached('net.fabricmc:fabric-loader:' + PROPS['loader_version'])
+    loader = cached('net.fabricmc:fabric-loader:' + os.environ.get('TLM_TEST_LOADER', PROPS['loader_version']))
     with ZipFile(loader) as z:
         libs = json.loads(z.read('fabric-installer.json'))['libraries']
     return [loader] + [cached(lib['name']) for lib in libs['common'] + libs[side]]
@@ -71,7 +86,7 @@ def fabric(side):
 def install(directory, artifact, extras=()):
     mods = directory / 'mods'
     mods.mkdir(parents=True)
-    api = cached('net.fabricmc.fabric-api:fabric-api:' + PROPS['fabric_version'])
+    api = cached('net.fabricmc.fabric-api:fabric-api:' + os.environ.get('TLM_TEST_FABRIC_API', PROPS['fabric_version']))
     for jar in (artifact, api, MODS / 'forgeconfigapiport-fabric-26.2.1.jar', *extras):
         dest = shutil.copyfile(jar, mods / jar.name)
         require(dest.read_bytes() == jar.read_bytes(), f'Copy changed: {jar.name}')
@@ -152,7 +167,7 @@ class Game:
         return self.expect(pattern)
 
     def finish(self):
-        code = self.proc.wait(timeout=45)
+        code = self.proc.wait(timeout=120 if self.role == 'Server' else 45)
         self.reader.join(timeout=5)
         require(code == 0 and not self.reader.is_alive() and not self.errors,
                 f'{self.role} exit {code}, errors: {self.errors[:2]}, inspect {self.log}')
@@ -194,9 +209,26 @@ class Game:
                 self.proc.wait(timeout=10)
 
 
+def isolate_test_server(directory, port):
+    # A pack can include zstdnet, which otherwise replaces even a loopback-only
+    # game endpoint with a public proxy. Set this before the first JVM starts.
+    props = (directory / 'server.properties').read_text().splitlines()
+    require('server-ip=127.0.0.1' in props and f'server-port={port}' in props, 'Unexpected test endpoint')
+    config = directory / 'config'
+    require(not config.is_symlink(), 'Unexpected test config link')
+    config.mkdir(exist_ok=True)
+    proxy = config / 'zstdnet-server.properties'
+    expected = 'enabled=false\nauto_takeover=false\nlisten=127.0.0.1:0\nvoice_chat_listen=127.0.0.1:0\n'
+    if not proxy.exists():
+        with proxy.open('x', encoding='ascii') as out:
+            out.write(expected)
+    require(not proxy.is_symlink() and proxy.read_text() == expected, 'Unexpected test proxy configuration')
+
+
 @contextmanager
 def server(work, cp, stage, port, *, clients=None):
     check_test_space()
+    isolate_test_server(work / 'server', port)
     game = Game(work / 'server', 'Server', cp, ['nogui'], work / f'{stage}.log')
     game.clients = clients
     game.departures = 0
@@ -215,14 +247,17 @@ def server(work, cp, stage, port, *, clients=None):
         game.cleanup()
 
 
-def prepare_entity_chunk(game, pos='8 80 8', *, prefix=''):
+def prepare_entity_chunk(game, pos='8 80 8', *, prefix='', sprint=True):
     # A forceload ticket or a successful fill does not imply entity visibility. In 26.2
     # `if loaded` checks both ENTITY_TICKING and completion of the entity load. Keep the
     # original sprint; wait on server command responses without sprinting past a deadline.
-    game.command('tick sprint 100', 'Sprint completed')
-    for _ in range(100):
+    if sprint:
+        game.command('tick sprint 100', 'Sprint completed')
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
         if game.command(prefix + f'execute if loaded {pos}', 'Test passed|Test failed')[0] == 'Test passed':
             return
+        time.sleep(0.2)
     raise ValueError(f'Chunk not ready for entities: {prefix}{pos}; inspect {game.log}')
 
 
@@ -238,11 +273,11 @@ def entity_data_for(game, target, field):
 
 
 def build_probe(work, classpath, api, artifact, probe='SessionProbe', *, server_side=False, entrypoint=None,
-                extra_mixins=(), shared_client=None):
+                extra_mixins=(), shared_client=None, extra_probes=()):
     check_test_space()
     out = work / 'probe'
     out.mkdir()
-    compile_cp = [*classpath, artifact]
+    compile_cp = [*classpath, artifact, *(api.parent.glob("forgeconfigapiport-*.jar"))]
     with ZipFile(api) as bundle:
         for name in bundle.namelist():
             if name.endswith('.jar'):
@@ -256,8 +291,29 @@ def build_probe(work, classpath, api, artifact, probe='SessionProbe', *, server_
                                                       'SwitcherProbe', 'AnimationProbe', 'LeashProbe', 'GifProbe', 'BackProbe',
                                                       'CarryProbe', 'FairyView']
     mixins = {'SoundProbe': ['SoundReleaseProbeMixin'],
+              'AltarDomainProbe': ['PowerPickupProbeMixin'],
               'TtsClientProbe': ['TtsPacketProbeMixin', 'TtsChannelProbeMixin']}.get(probe, [])
     mixins.extend(extra_mixins)
+    if probe in ('GoheiLoadProbe', 'MaidCorrectionProbe', 'MaidWorkLoadProbe', 'MaidJobsLoadProbe', 'MaidAiLoadProbe', 'CorrectionLoadProbe',
+                 'InventoryCostProbe', 'WorkStorageProbe', 'KitchenStockProbe', 'KitchenIndexProbe', 'SpawnRuleProbe', 'CauldronLookupProbe', 'NavigationMemoryProbe', 'ArchiveFootprint'):
+        sources.append('ServerMetrics')
+    if probe in ('MaidTuningProbe', 'MaidCorrectionProbe'):
+        sources.append('MaidVolleyProbe')
+    if probe in ('LegacyWorldWriter', 'LegacyWorldProbe'):
+        sources.append('LegacyRegistries')
+    if probe == 'LegacyWorldProbe':
+        sources.extend(('LegacyAuditCases', 'LegacyRegionCases', 'LegacyFaultCases', 'LegacyIndexCases',
+                        'LegacyCarrierCases', 'LegacyDecorationCases', 'LegacyAttachmentCases', 'LegacyBlockCases',
+                        'LegacyStructureCases', 'LegacyFurnitureCases'))
+    if probe in ('MaidDirectoryProbe', 'PowerRosterProbe'):
+        sources.append('ServerMetrics')
+    if probe == 'KitchenJeiProbe':
+        sources.extend(('SettingsProbe', 'JeiTransferProbe'))
+    if probe == 'YsmRevivalProbe':
+        sources.append('SettingsProbe')
+    sources.extend(extra_probes)
+    if probe == 'KitchenAudienceProbe':
+        sources.extend(('MaidJobsLoadProbe', 'ServerMetrics'))
     sources.extend(mixins)
     result = subprocess.run(['javac', '-proc:none', '-cp', os.pathsep.join(map(str, compile_cp)), '-d', str(out),
                              *(str(ROOT / 'tools' / (name + '.java')) for name in sources)])
@@ -269,7 +325,8 @@ def build_probe(work, classpath, api, artifact, probe='SessionProbe', *, server_
         metadata = {
             'schemaVersion': 1, 'id': 'tlm_test_probe_server' if server_side else 'tlm_test_probe',
             'version': '1.0.0', 'environment': side,
-            'entrypoints': {entrypoint or side: ['dev.liequan.smoke.' + probe]}, 'depends': {FABRIC_ID: '*'}
+            'entrypoints': {entrypoint or side: ['dev.liequan.smoke.' + name for name in (probe, *extra_probes)]},
+            'depends': {FABRIC_ID: '*'}
         }
         if shared_client:
             require(entrypoint == 'little_maid_extension' and not server_side and not mixins,
@@ -798,8 +855,7 @@ def prepare_server(artifact, prefix='smoke-', extras=()):
     eula = ROOT / 'run/eula.txt'
     require(eula.is_file() and 'eula=true' in eula.read_text().splitlines(), 'Development EULA not accepted')
     check_test_space()
-    build = ROOT / 'build'
-    work = Path(tempfile.mkdtemp(dir=build, prefix=prefix)).resolve()
+    work = Path(tempfile.mkdtemp(dir=fixture_directory(), prefix=prefix)).resolve()
     print('Isolated test:', work, flush=True)
     directory = work / 'server'
     install(directory, artifact, extras)

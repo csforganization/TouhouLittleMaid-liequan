@@ -10,6 +10,7 @@ import net.minecraft.network.protocol.game.ClientboundAddEntityPacket;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerEntity;
+import net.minecraft.util.RandomSource;
 import net.minecraft.world.entity.EntityType;
 import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.MobCategory;
@@ -47,12 +48,16 @@ public class EntityThrowPowerPoint extends ThrowableItemProjectile {
         return 0.07F;
     }
 
+    public static int rollHundredths(RandomSource random) {
+        return 30 + random.nextInt(30) + random.nextInt(30);
+    }
+
     @Override
     protected void onHit(HitResult result) {
         super.onHit(result);
         if (!this.level.isClientSide()) {
             this.level.levelEvent(LevelEvent.PARTICLES_SPELL_POTION_SPLASH, this.blockPosition(), new PotionContents(Potions.HEALING).getColor());
-            int count = 30 + this.getRandom().nextInt(30) + this.getRandom().nextInt(30);
+            int count = rollHundredths(getRandom());
             while (count > 0) {
                 int value = EntityPowerPoint.getPowerValue(count);
                 count -= value;

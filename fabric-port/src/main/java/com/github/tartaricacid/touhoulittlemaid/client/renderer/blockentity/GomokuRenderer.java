@@ -92,6 +92,7 @@ public class GomokuRenderer implements BlockEntityRenderer<BlockEntityGomoku, Go
         state.latestChessPoint = te.getLatestChessPoint();
         state.statue = te.getStatue();
         state.isPlayerTurn = te.isPlayerTurn();
+        state.winner = te.match().winner();
         state.chessCounter = te.getChessCounter();
     }
 
@@ -256,6 +257,9 @@ public class GomokuRenderer implements BlockEntityRenderer<BlockEntityGomoku, Go
     }
 
     private FormattedCharSequence getLoseTipText(GomokuRenderState state) {
+        if (!state.winner.isEmpty()) {
+            return Component.translatable("panel.touhou_little_maid.match.winner", state.winner).getVisualOrderText();
+        }
         if (state.statue == Statue.WIN) {
             if (state.isPlayerTurn) {
                 return WIN_TIP_COMPONENT.getVisualOrderText();

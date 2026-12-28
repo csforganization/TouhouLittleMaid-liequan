@@ -9,6 +9,7 @@ import com.github.tartaricacid.touhoulittlemaid.blockentity.BlockEntityPicnicMat
 import com.github.tartaricacid.touhoulittlemaid.entity.favorability.Type;
 import com.github.tartaricacid.touhoulittlemaid.entity.item.EntitySit;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import com.github.tartaricacid.touhoulittlemaid.entity.passive.WorkHand;
 import com.github.tartaricacid.touhoulittlemaid.entity.task.meal.MaidMealManager;
 import com.github.tartaricacid.touhoulittlemaid.init.InitTrigger;
 import com.github.tartaricacid.touhoulittlemaid.util.HandUtils;
@@ -42,12 +43,14 @@ public class MaidHomeMealTask extends MaidCheckRateTask {
         if (!super.checkExtraStartConditions(serverLevel, maid)) {
             return false;
         }
-        if (maid.isUsingItem() || !maid.getFavorabilityManager().canAdd(Type.HOME_MEAL.getTypeName())) {
+        if (WorkHand.busy(maid) || !maid.getFavorabilityManager().canAdd(Type.HOME_MEAL.getTypeName())) {
             return false;
         }
         if (maid.getVehicle() instanceof EntitySit sit && sit.getJoyType().equals(Type.ON_HOME_MEAL.getTypeName())) {
             BlockPos blockPos = sit.getAssociatedBlockPos();
-            if (serverLevel.getBlockEntity(blockPos) instanceof BlockEntityPicnicMat picnicMat) {
+            if (blockPos.closerToCenterThan(sit.position(), 4) && serverLevel.hasChunkAt(blockPos)
+                    && serverLevel.getBlockEntity(blockPos) instanceof BlockEntityPicnicMat picnicMat
+                    && blockPos.equals(picnicMat.getCenterPos())) {
                 this.tmpPicnicMat = picnicMat;
                 return true;
             }

@@ -19,6 +19,13 @@ BED = f'block.{MOD_ID}.maid_bed'
 BACKUP = f'message.{MOD_ID}.maid_backup.file.success'
 BOOK = f'patchouli.{MOD_ID}.book.entries.maid.other_backpack.'
 EXCLUDED = {BOOK + 'name', BOOK + 'pages.0.text'}
+VANILLA = f'config.{MOD_ID}.vanilla'
+RETIRED = {VANILLA} | {
+    f'{VANILLA}.replace_{key}{suffix}'
+    for key in ('slime_model', 'xp_texture', 'totem_texture', 'xp_bottle_texture')
+    for suffix in ('', '.tooltip')
+} | {f'patchouli.{MOD_ID}.book.entries.overview.vanilla_change.{part}'
+     for part in ('name', 'pages.0.text', 'pages.1.text')}
 
 
 def decode(data, name):
@@ -53,7 +60,12 @@ def positions(value):
 
 def compare(locale, original, current, issues):
     counts = Counter()
+    if remaining := RETIRED.intersection(current):
+        issues.append(f'{locale}: retired vanilla replacements: {sorted(remaining)}')
     for key, old in original.items():
+        if key in RETIRED:
+            counts['retired vanilla replacements'] += 1
+            continue
         if key in EXCLUDED:
             counts['book'] += 1
             continue
@@ -105,12 +117,17 @@ def main():
     for key, value in en.items():
         require(value.strip() and zh[key].strip() and positions(value) == positions(zh[key]),
                 f'English/Chinese empty value or argument mismatch: {key}')
+    # OP fields and previews are added by Liequan. The old locale maps cannot catch a missing translation here.
+    panel = {key for key in en if key.startswith(f'panel.{MOD_ID}.')}
     for name, translations in locales.items():
+        keys = {key for key in translations if key.startswith(f'panel.{MOD_ID}.')}
+        if keys != panel:
+            issues.append(f'{name}: inconsistent panel translations: {sorted(keys ^ panel)}')
         for key, value in translations.items():
             if not value.strip() or key in en and positions(value) != positions(en[key]):
                 issues.append(f'{name}: blank value or inconsistent arguments: {key} {value!r}')
     print(f'{len(files)} Forge locales, {totals.total()} source entries: {dict(totals)}; '
-          f'{len(en)} shared en_us/zh_cn keys.')
+          f'{len(en)} shared en_us/zh_cn keys, {len(panel)} shared panel keys.')
     for issue in issues:
         print('FAIL:', issue)
     require(not issues, f'{len(issues)} locale mapping issues')

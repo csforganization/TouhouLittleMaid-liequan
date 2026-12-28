@@ -5,11 +5,11 @@ import com.github.tartaricacid.touhoulittlemaid.config.subconfig.MaidConfig;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidAttackStrafingTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidRangedWalkToTarget;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidShootTargetTask;
+import com.github.tartaricacid.touhoulittlemaid.entity.backpack.data.WorkInventory;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.init.InitSounds;
 import com.github.tartaricacid.touhoulittlemaid.mixin.accessor.ArrowAccessor;
 import com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil;
-import com.github.tartaricacid.touhoulittlemaid.util.ItemsUtil;
 import com.github.tartaricacid.touhoulittlemaid.util.SoundUtil;
 import com.google.common.collect.Lists;
 import com.mojang.datafixers.util.Pair;
@@ -23,7 +23,6 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.behavior.BehaviorControl;
-import net.minecraft.world.entity.ai.behavior.StartAttacking;
 import net.minecraft.world.entity.ai.behavior.StopAttackingIfTargetInvalid;
 import net.minecraft.world.entity.projectile.ProjectileUtil;
 import net.minecraft.world.entity.projectile.arrow.AbstractArrow;
@@ -60,7 +59,7 @@ public class TaskBowAttack implements IRangedAttackTask {
 
     @Override
     public List<Pair<Integer, BehaviorControl<? super EntityMaid>>> createBrainTasks(EntityMaid maid) {
-        BehaviorControl<EntityMaid> supplementedTask = StartAttacking.create((level, e) -> hasBow(e) && hasArrow(e), (level, e) -> IRangedAttackTask.findFirstValidAttackTarget(e));
+        BehaviorControl<EntityMaid> supplementedTask = IRangedAttackTask.startAttacking(e -> hasBow(e) && hasArrow(e));
         BehaviorControl<EntityMaid> findTargetTask = StopAttackingIfTargetInvalid.create((level, target) -> !hasBow(maid) || !hasArrow(maid) || farAway(target, maid));
         BehaviorControl<EntityMaid> moveToTargetTask = MaidRangedWalkToTarget.create(0.6f);
         BehaviorControl<EntityMaid> maidAttackStrafingTask = new MaidAttackStrafingTask();
@@ -77,7 +76,7 @@ public class TaskBowAttack implements IRangedAttackTask {
 
     @Override
     public List<Pair<Integer, BehaviorControl<? super EntityMaid>>> createRideBrainTasks(EntityMaid maid) {
-        BehaviorControl<EntityMaid> supplementedTask = StartAttacking.create((level, e) -> hasBow(e) && hasArrow(e), (level, e) -> IRangedAttackTask.findFirstValidAttackTarget(e));
+        BehaviorControl<EntityMaid> supplementedTask = IRangedAttackTask.startAttacking(e -> hasBow(e) && hasArrow(e));
         BehaviorControl<EntityMaid> findTargetTask = StopAttackingIfTargetInvalid.create((level, target) -> !hasBow(maid) || !hasArrow(maid) || farAway(target, maid));
         BehaviorControl<EntityMaid> shootTargetTask = new MaidShootTargetTask();
 
@@ -137,7 +136,8 @@ public class TaskBowAttack implements IRangedAttackTask {
 
     @Override
     public List<Pair<String, Predicate<EntityMaid>>> getConditionDescription(EntityMaid maid) {
-        return Lists.newArrayList(Pair.of("has_bow", this::hasBow), Pair.of("has_arrow", this::hasArrow));
+        return Lists.newArrayList(Pair.of("has_bow", this::hasBow), Pair.of("has_arrow", m -> m.getMainHandItem().getItem() instanceof BowItem bow
+                && WorkInventory.hasSupply(m, m.getAvailableInv(true), bow.getAllSupportedProjectiles())));
     }
 
     @Override
@@ -150,33 +150,26 @@ public class TaskBowAttack implements IRangedAttackTask {
     }
 
     private boolean hasArrow(EntityMaid maid) {
-        return findArrow(maid) >= 0;
+        return !findArrow(maid).isEmpty();
     }
 
-    private int findArrow(EntityMaid maid) {
-        ItemStack mainHandItem = maid.getMainHandItem();
-        if (mainHandItem.getItem() instanceof BowItem) {
-            var handler = maid.getAvailableInv(true);
-            return ItemsUtil.findStackSlot(handler, ((BowItem) mainHandItem.getItem()).getAllSupportedProjectiles());
+    private ItemStack findArrow(EntityMaid maid) {
+        if (maid.getMainHandItem().getItem() instanceof BowItem bow) {
+            return WorkInventory.peek(maid, maid.getAvailableInv(true), bow.getAllSupportedProjectiles());
         }
-        return -1;
+        return ItemStack.EMPTY;
     }
 
     @Nullable
     private AbstractArrow getArrow(EntityMaid maid, float chargeTime) {
-        int slot = findArrow(maid);
-        if (slot < 0) {
-            return null;
-        }
-
-        var handler = maid.getAvailableInv(true);
-        ItemStack arrowStack = handler.getResource(slot).toStack();
+        var arrowStack = findArrow(maid);
+        if (arrowStack.isEmpty()) return null;
         ItemStack mainHandItem = maid.getMainHandItem();
         RegistryAccess access = maid.level.registryAccess();
         AbstractArrow arrowEntity = ProjectileUtil.getMobArrow(maid, arrowStack, chargeTime, mainHandItem);
 
         if (getEnchantmentLevel(access, Enchantments.INFINITY, mainHandItem) <= 0) {
-            ItemsUtil.extractItem(handler, slot, 1, false, null);
+            if (!maid.getCombatManager().consumeProjectile(arrowStack, 1)) return null;
             // 记得把箭设置为可以拾起状态
             arrowEntity.pickup = AbstractArrow.Pickup.ALLOWED;
         }

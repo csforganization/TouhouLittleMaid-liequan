@@ -21,6 +21,8 @@ public record TaskData(
         BlockPos restrictCenter,
         int restrictRadius
 ) {
+    // 与 MaidWorkRange 的最大值一致，避免异常附件把感知和寻路半径放大到整个世界。
+    public static final int MAX_RADIUS = 64;
     private static final String DEFAULT_TASK_ID = TaskIdle.UID.toString();
     private static final MaidSchedule DEFAULT_SCHEDULE = MaidSchedule.ALL;
     private static final BlockPos DEFAULT_RESTRICT_CENTER = BlockPos.ZERO;
@@ -44,7 +46,7 @@ public record TaskData(
         taskId = taskId == null ? DEFAULT_TASK_ID : taskId;
         schedule = schedule == null ? DEFAULT_SCHEDULE : schedule;
         restrictCenter = restrictCenter == null ? DEFAULT_RESTRICT_CENTER : restrictCenter;
-        restrictRadius = Math.max(0, restrictRadius);
+        restrictRadius = Math.clamp(restrictRadius, 0, MAX_RADIUS);
     }
 
     public TaskData() {

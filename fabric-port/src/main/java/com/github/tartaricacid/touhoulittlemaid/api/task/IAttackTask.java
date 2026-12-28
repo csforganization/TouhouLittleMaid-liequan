@@ -14,6 +14,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.util.Util;
 import net.minecraft.world.MenuProvider;
 import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
@@ -25,11 +26,14 @@ import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ItemStack;
 
 import java.util.Optional;
+import java.util.function.Function;
 
 import static com.github.tartaricacid.touhoulittlemaid.init.InitDataAttachment.ATTACK_LIST;
 
 public interface IAttackTask extends IMaidTask {
     String MAID_NO_ATTACK_TAG = "MaidNoAttack";
+    // 只缓存已注册实体类型的固定名称，忽略名单和女仆的阵营设置仍逐次读取。
+    Function<Identifier, String> TYPE_NAMES = Util.memoize(Identifier::toString);
 
     /**
      * 寻找合适的第一个攻击目标
@@ -55,9 +59,6 @@ public interface IAttackTask extends IMaidTask {
 
     /** 同一套保护规则也适用于畜牧筛选，不能被自定义敌对名单覆盖。 */
     static MonsterType attackType(EntityMaid maid, LivingEntity target) {
-        // 获取实体 ID
-        Identifier id = BuiltInRegistries.ENTITY_TYPE.getKey(target.getType());
-
         // 排除一些盔甲架，还有本模组的实体，以及玩家
         if (target instanceof ArmorStand || target instanceof AbstractEntityFromItem || target instanceof Player) {
             return MonsterType.FRIENDLY;
@@ -71,8 +72,9 @@ public interface IAttackTask extends IMaidTask {
             return MonsterType.FRIENDLY;
         }
 
-        // 判断配置文件的
-        if (MaidConfig.MAID_ATTACK_IGNORE.get().contains(id.toString())) {
+        Identifier id = BuiltInRegistries.ENTITY_TYPE.getKey(target.getType());
+        var ignored = MaidConfig.MAID_ATTACK_IGNORE.get();
+        if (!ignored.isEmpty() && ignored.contains(TYPE_NAMES.apply(id))) {
             return MonsterType.FRIENDLY;
         }
 

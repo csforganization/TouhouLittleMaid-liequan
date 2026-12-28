@@ -5,8 +5,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.tags.FluidTags;
 import net.minecraft.util.Mth;
-import net.minecraft.world.entity.Mob;
-import net.minecraft.world.level.PathNavigationRegion;
 import net.minecraft.world.level.pathfinder.AmphibiousNodeEvaluator;
 import net.minecraft.world.level.pathfinder.Node;
 import net.minecraft.world.level.pathfinder.PathType;
@@ -24,13 +22,10 @@ public class MaidUnderWaterNodeEvaluator extends AmphibiousNodeEvaluator impleme
     }
 
     @Override
-    public void prepare(PathNavigationRegion pLevel, Mob pMob) {
-        super.prepare(pLevel, pMob);
-    }
-
-    @Override
     public void done() {
         super.done();
+        // 上岸后可能很久都不会再次 prepare，及时释放水下的搜索节点。
+        nodes.clear();
         vis = null;
     }
 
@@ -93,7 +88,7 @@ public class MaidUnderWaterNodeEvaluator extends AmphibiousNodeEvaluator impleme
     @Override
     protected boolean isNeighborValid(@Nullable Node neighbor, Node node) {
         // 快速可达判断的缓存机制
-        if (neighbor != null && vis != null && vis.isVis(neighbor.asBlockPos())) {
+        if (neighbor != null && vis != null && vis.isVis(neighbor.x, neighbor.y, neighbor.z)) {
             return false;
         }
         BlockPos blockPos = node.asBlockPos();

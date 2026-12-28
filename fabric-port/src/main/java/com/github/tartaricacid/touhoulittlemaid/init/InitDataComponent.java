@@ -4,6 +4,7 @@ import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
 import com.github.tartaricacid.touhoulittlemaid.item.BoardState;
 import com.github.tartaricacid.touhoulittlemaid.item.ItemFoxScroll.TrackInfo;
 import com.github.tartaricacid.touhoulittlemaid.item.WirelessBinding;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacyRecord;
 import com.mojang.serialization.Codec;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Registry;
@@ -32,12 +33,19 @@ public class InitDataComponent {
     public static final DataComponentType<CustomData> MAID_INFO =
             register("maid_info", DataComponentType.<CustomData>builder()
                     .persistent(CustomData.CODEC)
-                    .networkSynchronized(CustomData.STREAM_CODEC).
-                    build());
+                    .networkSynchronized(LegacyRecord.ITEM_DATA)
+                    .build());
+
+    /** 只保存原始 NBT，不能再次通过相同的缺失组件解码。 */
+    public static final DataComponentType<CustomData> SEALED_STACK =
+            register("sealed_stack", DataComponentType.<CustomData>builder()
+                    .persistent(CustomData.CODEC)
+                    .networkSynchronized(LegacyRecord.ITEM_DATA)
+                    .build());
 
     public static final DataComponentType<BoardState> BOARD_STATE =
             register("board_state", DataComponentType.<BoardState>builder()
-                    .persistent(BoardState.CODEC.codec())
+                    .persistent(BoardState.ITEM_CODEC)
                     .networkSynchronized(BoardState.STREAM_CODEC)
                     .build());
 
@@ -126,14 +134,14 @@ public class InitDataComponent {
     public static final DataComponentType<CompoundTag> STORAGE_DATA_TAG =
             register(STORAGE_DATA_TAG_NAME, DataComponentType.<CompoundTag>builder()
                     .persistent(CompoundTag.CODEC)
-                    .networkSynchronized(ByteBufCodecs.COMPOUND_TAG)
+                    .networkSynchronized(LegacyRecord.BLOCK_DATA)
                     .build());
 
     public static final String TANK_BACKPACK_TAG_NAME = "tanks";
     public static final DataComponentType<CompoundTag> TANK_BACKPACK_TAG =
             register(TANK_BACKPACK_TAG_NAME, DataComponentType.<CompoundTag>builder()
                     .persistent(CompoundTag.CODEC)
-                    .networkSynchronized(ByteBufCodecs.COMPOUND_TAG)
+                    .networkSynchronized(LegacyRecord.BLOCK_DATA)
                     .build());
 
     public static final String SAKUYA_BELL_UUID_TAG_NAME = "sakuya_bell_uuid";

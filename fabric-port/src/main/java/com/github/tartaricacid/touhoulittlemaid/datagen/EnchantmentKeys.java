@@ -20,6 +20,7 @@ import static com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil.modLo
 public class EnchantmentKeys {
     public static final ResourceKey<Enchantment> IMPEDING = registerKey("impeding");
     public static final ResourceKey<Enchantment> SPEEDY = registerKey("speedy");
+    public static final ResourceKey<Enchantment> TRAJECTORY_CORRECTION = registerKey("trajectory_correction");
     public static final ResourceKey<Enchantment> ENDERS_ENDER = registerKey("enders_ender");
 
     private static ResourceKey<Enchantment> registerKey(String name) {
@@ -55,6 +56,11 @@ public class EnchantmentKeys {
                         4,
                         EquipmentSlotGroup.MAINHAND
                 )
+        ));
+
+        register(context, TRAJECTORY_CORRECTION, new Enchantment.Builder(
+                Enchantment.definition(items.getOrThrow(TagItem.GOHEI_ENCHANTABLE), 2, 4,
+                        Enchantment.dynamicCost(10, 7), Enchantment.dynamicCost(28, 7), 4, EquipmentSlotGroup.MAINHAND)
         ));
 
         register(context, ENDERS_ENDER, new Enchantment.Builder(

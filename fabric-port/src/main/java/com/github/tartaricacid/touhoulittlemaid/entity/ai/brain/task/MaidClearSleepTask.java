@@ -12,9 +12,12 @@ public class MaidClearSleepTask extends Behavior<EntityMaid> {
     }
 
     @Override
-    protected void start(ServerLevel worldIn, EntityMaid entityIn, long gameTimeIn) {
-        if (entityIn.isSleeping() && !entityIn.getBrain().isActive(Activity.REST)) {
-            entityIn.stopSleeping();
-        }
+    protected boolean checkExtraStartConditions(ServerLevel level, EntityMaid maid) {
+        return maid.isSleeping() && !maid.getBrain().isActive(Activity.REST);
+    }
+
+    @Override
+    protected void start(ServerLevel level, EntityMaid maid, long gameTime) {
+        maid.stopSleeping();
     }
 }

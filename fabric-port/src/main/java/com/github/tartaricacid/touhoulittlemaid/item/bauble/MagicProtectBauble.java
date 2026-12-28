@@ -3,6 +3,7 @@ package com.github.tartaricacid.touhoulittlemaid.item.bauble;
 import com.github.tartaricacid.touhoulittlemaid.advancements.maid.TriggerType;
 import com.github.tartaricacid.touhoulittlemaid.api.bauble.IMaidBauble;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import com.github.tartaricacid.touhoulittlemaid.entity.projectile.GoheiDamageSource;
 import com.github.tartaricacid.touhoulittlemaid.init.InitTrigger;
 import com.github.tartaricacid.touhoulittlemaid.network.NetworkHandler;
 import com.github.tartaricacid.touhoulittlemaid.network.message.SpawnParticlePackage;
@@ -17,14 +18,15 @@ import static com.github.tartaricacid.touhoulittlemaid.network.message.SpawnPart
 public class MagicProtectBauble implements IMaidBauble {
     @Override
     public boolean onInjured(EntityMaid maid, ItemStack baubleItem, DamageSource source, MutableFloat damage) {
-        if (source.is(DamageTypeTags.WITCH_RESISTANT_TO)) {
+        if (source instanceof GoheiDamageSource || source.is(DamageTypeTags.WITCH_RESISTANT_TO)) {
+            if (source instanceof GoheiDamageSource gohei && !gohei.protect(damage, true)) return false;
             maid.hurtAndBreak(baubleItem, 1);
             maid.removeAllEffects();
             NetworkHandler.sendToNearby(maid, new SpawnParticlePackage(maid.getId(), EXPLOSION));
             if (maid.getOwner() instanceof ServerPlayer serverPlayer) {
                 InitTrigger.MAID_EVENT.trigger(serverPlayer, TriggerType.USE_PROTECT_BAUBLE);
             }
-            return true;
+            return !(source instanceof GoheiDamageSource) || damage.floatValue() <= 0;
         }
         return false;
     }

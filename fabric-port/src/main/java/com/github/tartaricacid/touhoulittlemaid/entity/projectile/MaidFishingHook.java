@@ -3,11 +3,13 @@ package com.github.tartaricacid.touhoulittlemaid.entity.projectile;
 import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
 import com.github.tartaricacid.touhoulittlemaid.advancements.maid.TriggerType;
 import com.github.tartaricacid.touhoulittlemaid.api.event.MaidFishedEvent;
+import com.github.tartaricacid.touhoulittlemaid.entity.ai.fishing.FishingTypeManager;
+import com.github.tartaricacid.touhoulittlemaid.entity.backpack.data.WorkInventory;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import com.github.tartaricacid.touhoulittlemaid.entity.passive.WorkHand;
 import com.github.tartaricacid.touhoulittlemaid.entity.task.TaskFishing;
 import com.github.tartaricacid.touhoulittlemaid.init.InitTrigger;
 import com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil;
-import net.fabricmc.fabric.api.tag.convention.v2.ConventionalItemTags;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.particles.ParticleTypes;
 import net.minecraft.core.registries.Registries;
@@ -31,7 +33,6 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.entity.*;
 import net.minecraft.world.entity.item.ItemEntity;
 import net.minecraft.world.entity.projectile.Projectile;
-import net.minecraft.world.item.FishingRodItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import net.minecraft.world.level.Level;
@@ -71,6 +72,7 @@ public class MaidFishingHook extends Projectile {
     protected boolean openWater = true;
     protected MaidFishingHook.FishHookState currentState = MaidFishingHook.FishHookState.FLYING;
     private boolean retrieving;
+    private int reelAt = 2;
 
     protected MaidFishingHook(EntityType<? extends MaidFishingHook> entityType, Level level, int luck, int lureSpeed) {
         super(entityType, level);
@@ -270,6 +272,8 @@ public class MaidFishingHook extends Projectile {
                 this.spawnNibbleParticle(level);
                 // 添加随机的咬钩时间
                 this.nibble = Mth.nextInt(this.random, 20, 40);
+                // 咬钩时只选一次反应时间，避免每刻重抽。
+                this.reelAt = this.nibble - Mth.nextInt(this.random, 5, 12);
                 this.getEntityData().set(DATA_BITING, true);
             }
         }
@@ -332,15 +336,13 @@ public class MaidFishingHook extends Projectile {
     }
 
     protected void onNibble(ServerLevel level) {
-        // 咬钩时间到了，收杆
+        if (this.nibble > reelAt) return;
         EntityMaid maid = getMaidOwner();
-        int retrieveTime = Mth.nextInt(this.random, 2, 10);
-        // TODO：收杆应该有成功率，应该和好感度挂钩
-        if (this.nibble <= retrieveTime && maid != null) {
+        if (maid != null && !WorkHand.busy(maid)) {
             ItemStack rodItem = maid.getMainHandItem();
             int rodDamage = this.retrieve(rodItem);
             this.hurtRod(maid, rodItem, rodDamage);
-            maid.swing(InteractionHand.MAIN_HAND);
+            WorkHand.swing(maid, InteractionHand.MAIN_HAND);
             level.playSound(null, maid.getX(), maid.getY(), maid.getZ(), SoundEvents.FISHING_BOBBER_RETRIEVE, SoundSource.NEUTRAL, 1.0F, 0.4F / (level.getRandom().nextFloat() * 0.4F + 0.8F));
         }
     }
@@ -400,7 +402,7 @@ public class MaidFishingHook extends Projectile {
             }
             ItemEntity itemEntity = new ItemEntity(this.level(), maid.getX(), maid.getY() + 0.5, maid.getZ(), result);
             itemEntity.setDeltaMovement(0, 0.1, 0);
-            this.level.addFreshEntity(itemEntity);
+            if (this.level.addFreshEntity(itemEntity) && WorkInventory.active(maid)) WorkInventory.collect(maid, itemEntity);
             this.level.addFreshEntity(new ExperienceOrb(maid.level(), maid.getX(), maid.getY() + 0.5, maid.getZ(), this.random.nextInt(6) + 1));
         }
     }
@@ -503,7 +505,7 @@ public class MaidFishingHook extends Projectile {
 
     private boolean shouldStopFishing(EntityMaid maid) {
         ItemStack mainHandItem = maid.getMainHandItem();
-        boolean hasFishingRod = mainHandItem./*canPerformAction(ItemAbilities.FISHING_ROD_CAST)*/getItem() instanceof FishingRodItem || mainHandItem.is(ConventionalItemTags.FISHING_ROD_TOOLS);
+        boolean hasFishingRod = FishingTypeManager.isFishingRod(mainHandItem);
         boolean isFishingTask = maid.getTask() instanceof TaskFishing;
         boolean hasVehicle = maid.getVehicle() != null;
         if (maid.fishing == this && maid.isAlive() && hasVehicle && isFishingTask && hasFishingRod && this.distanceToSqr(maid) < 256) {

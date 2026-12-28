@@ -1,17 +1,14 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task;
 
-import cn.sh1rocu.touhoulittlemaid.util.transfer.CombinedResourceHandler;
+import com.github.tartaricacid.touhoulittlemaid.entity.backpack.data.WorkInventory;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
-import com.github.tartaricacid.touhoulittlemaid.util.ItemsUtil;
+import com.github.tartaricacid.touhoulittlemaid.entity.passive.WorkHand;
+import com.github.tartaricacid.touhoulittlemaid.util.MaidInteraction;
 import com.google.common.collect.ImmutableMap;
-import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
-import net.fabricmc.fabric.api.transfer.v1.transaction.Transaction;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.sounds.SoundEvents;
 import net.minecraft.world.InteractionHand;
-import net.minecraft.world.entity.Entity;
 import net.minecraft.world.entity.LivingEntity;
-import net.minecraft.world.entity.ai.behavior.BehaviorUtils;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.memory.MemoryStatus;
 import net.minecraft.world.entity.ai.memory.NearestVisibleLivingEntities;
@@ -19,10 +16,9 @@ import net.minecraft.world.entity.animal.cow.Cow;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 
-public class MaidMilkTask extends MaidCheckRateTask {
+public class MaidMilkTask extends MaidChoreTask {
     private static final int MAX_DELAY_TIME = 40;
     private final float speedModifier;
-    private LivingEntity milkTarget = null;
 
     public MaidMilkTask(float speedModifier) {
         super(ImmutableMap.of(MemoryModuleType.NEAREST_VISIBLE_LIVING_ENTITIES, MemoryStatus.VALUE_PRESENT,
@@ -31,48 +27,45 @@ public class MaidMilkTask extends MaidCheckRateTask {
         this.setMaxCheckRate(MAX_DELAY_TIME);
     }
 
-    @Override
-    protected boolean checkExtraStartConditions(ServerLevel worldIn, EntityMaid owner) {
-        if (super.checkExtraStartConditions(worldIn, owner)) {
-            CombinedResourceHandler<ItemVariant> availableInv = owner.getAvailableInv(true);
-            return ItemsUtil.isStackIn(availableInv, stack -> stack.getItem() == Items.BUCKET) &&
-                    ItemsUtil.isStackIn(availableInv, stack -> stack == ItemStack.EMPTY);
-        }
-        return false;
+    private static boolean availableCow(EntityMaid maid, LivingEntity entity) {
+        return entity instanceof Cow && entity.isAlive() && !entity.isBaby() && maid.isWithinHome(entity.blockPosition());
+    }
+
+    private static ItemStack bucketForMilk(EntityMaid maid) {
+        return WorkInventory.exchangeOne(maid, maid.getAvailableInv(true), Items.BUCKET,
+                new ItemStack(Items.MILK_BUCKET), true);
     }
 
     @Override
     protected void start(ServerLevel worldIn, EntityMaid maid, long gameTimeIn) {
-        milkTarget = null;
-        this.getEntities(maid)
-                .find(e -> maid.isWithinHome(e.blockPosition()))
-                .filter(Entity::isAlive)
-                .filter(e -> e instanceof Cow)
-                .filter(e -> !e.isBaby())
-                .filter(maid::canPathReach)
-                .findFirst()
-                .ifPresent(e -> {
-                    milkTarget = e;
-                    BehaviorUtils.setWalkAndLookTargetMemories(maid, e, this.speedModifier, 0);
+        // 空牧场不拆盒，到达后以当前容量复核。拿桶期间牛可能走开或被牵走。
+        boolean checked = false;
+        var route = new MaidHerdRoute();
+        for (var cow : getEntities(maid).findAll(e -> availableCow(maid, e))) {
+            if (cow.closerThan(maid, 2)) {
+                if (!MaidInteraction.visible(maid, cow)) continue;
+                var bucket = bucketForMilk(maid);
+                if (bucket.isEmpty()) return;
+                maid.getLookControl().setLookAt(cow);
+                prepare(maid, bucket, held -> {
+                    if (!stillNear(worldIn, maid, cow) || cow.isBaby()) return held;
+                    maid.playSound(SoundEvents.COW_MILK, 1.0F, 1.0F);
+                    WorkHand.swing(maid, InteractionHand.MAIN_HAND);
+                    afterAction();
+                    return new ItemStack(Items.MILK_BUCKET);
                 });
-
-        if (milkTarget != null && milkTarget.closerThan(maid, 2)) {
-            CombinedResourceHandler<ItemVariant> availableInv = maid.getAvailableInv(false);
-            int bucketSlot = ItemsUtil.findStackSlot(availableInv, stack -> stack.getItem() == Items.BUCKET);
-            if (bucketSlot < 0) {
                 return;
             }
-            try (Transaction tx = Transaction.openOuter()) {
-                if (ItemsUtil.extractItem(availableInv, bucketSlot, 1, false, tx).isEmpty()
-                        || !ItemsUtil.insertItemStacked(availableInv, new ItemStack(Items.MILK_BUCKET), false, tx).isEmpty()) {
-                    return;
-                }
-                tx.commit();
+            if (!checked) {
+                if (bucketForMilk(maid).isEmpty()) return;
+                checked = true;
             }
-            maid.swing(InteractionHand.MAIN_HAND);
-            maid.playSound(SoundEvents.COW_MILK, 1.0F, 1.0F);
-            milkTarget = null;
+            if (route.reachableFirst(maid, cow)) {
+                approach(maid, cow, speedModifier);
+                return;
+            }
         }
+        approach(maid, route.alternative(maid), speedModifier);
     }
 
     private NearestVisibleLivingEntities getEntities(EntityMaid maid) {

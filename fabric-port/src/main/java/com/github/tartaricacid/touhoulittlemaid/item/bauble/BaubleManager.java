@@ -1,5 +1,8 @@
 package com.github.tartaricacid.touhoulittlemaid.item.bauble;
 
+import com.github.tartaricacid.touhoulittlemaid.entity.backpack.data.InventoryAstrolabe;
+import com.github.tartaricacid.touhoulittlemaid.api.event.MaidRequestItemEvent;
+import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
 import com.github.tartaricacid.touhoulittlemaid.api.ILittleMaid;
 import com.github.tartaricacid.touhoulittlemaid.api.bauble.IMaidBauble;
@@ -31,6 +34,23 @@ public final class BaubleManager {
         manager.bind(InitItems.PROJECTILE_PROTECT_BAUBLE, new ProjectileProtectBauble());
 
         manager.bind(InitItems.MUTE_BAUBLE, new MuteBauble());
+        // 功能由对应工作或女仆背包统一调度，多个相同饰品不会把间隔除以佩戴数。
+        manager.bind(InitItems.IBUKI_GOURD, new IMaidBauble() {});
+        manager.bind(InitItems.MINI_HAKKERO, new IMaidBauble() {});
+        manager.bind(InitItems.ALICE_DOLL, new IMaidBauble() {});
+        MaidRequestItemEvent.EVENT.register(InventoryAstrolabe::request);
+        manager.bind(InitItems.INVENTORY_ASTROLABE, new IMaidBauble() {
+            @Override
+            public boolean syncClient(EntityMaid maid, ItemStack stack) {
+                return true;
+            }
+        });
+        manager.bind(InitItems.SCARLET_CHEF_HAT, new IMaidBauble() {
+            @Override
+            public boolean syncClient(EntityMaid maid, ItemStack stack) {
+                return true;
+            }
+        });
         manager.bind(InitItems.NIMBLE_FABRIC, new NimbleFabricBauble());
         manager.bind(InitItems.ITEM_MAGNET_BAUBLE, new ItemMagnetBauble());
         manager.bind(InitItems.WIRELESS_IO, new WirelessIOBauble());
@@ -43,6 +63,10 @@ public final class BaubleManager {
         }
 
         BAUBLES = ImmutableMap.copyOf(BAUBLES);
+    }
+
+    public static java.util.Set<Item> registeredItems() {
+        return BAUBLES.keySet();
     }
 
     @Nullable

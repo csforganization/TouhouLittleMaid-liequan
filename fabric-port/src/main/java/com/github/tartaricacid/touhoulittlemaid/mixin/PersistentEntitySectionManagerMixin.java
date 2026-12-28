@@ -51,7 +51,7 @@ public abstract class PersistentEntitySectionManagerMixin {
     @Unique
     private static void handleChunkPreUnload(List<EntityAccess> entities) {
         for (var entityAccess : entities) {
-            if (entityAccess instanceof EntityMaid maid && maid.getOwner() instanceof Player owner) {
+            if (entityAccess instanceof EntityMaid maid && !maid.legacyBlocked() && maid.getOwner() instanceof Player owner) {
                 // 跨维度就不能传送了
                 if (owner.level() != maid.level()) {
                     continue;

@@ -1,5 +1,10 @@
 package com.github.tartaricacid.touhoulittlemaid.client.gui.entity.maid.task;
 
+import com.github.tartaricacid.touhoulittlemaid.admin.AutomationPanel;
+import com.github.tartaricacid.touhoulittlemaid.entity.task.TaskCollectLiquid;
+import com.github.tartaricacid.touhoulittlemaid.entity.task.TaskCooking;
+import com.github.tartaricacid.touhoulittlemaid.entity.task.cooking.ChefMenu;
+import net.minecraft.client.gui.components.Button;
 import com.github.tartaricacid.touhoulittlemaid.inventory.container.task.TaskConfigContainer;
 import com.github.tartaricacid.touhoulittlemaid.util.GuiTools;
 import com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil;
@@ -31,7 +36,22 @@ public class DefaultMaidTaskConfigGui extends MaidTaskConfigGui<TaskConfigContai
     }
 
     @Override
+    protected void initAdditionWidgets() {
+        boolean cooking = maid.getTask() instanceof TaskCooking;
+        if (cooking || maid.getTask() instanceof TaskCollectLiquid) {
+            String key = cooking ? "chef.open" : "auto.collect";
+            addRenderableWidget(Button.builder(Component.translatable("panel.touhou_little_maid." + key), b -> {
+                if (minecraft.gameMode != null) minecraft.gameMode.handleInventoryButtonClick(menu.containerId,
+                        cooking ? ChefMenu.BUTTON : AutomationPanel.BUTTON);
+            }).bounds(leftPos + 111, topPos + 119, 112, 18).build());
+        }
+    }
+
+    @Override
     protected void renderAddition(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTicks) {
-        graphics.textWithWordWrap(font, Component.translatable("gui.touhou_little_maid.default_task_config.title"), leftPos + 88, topPos + 38, 160, 0xFF555555);
+        String key = maid.getTask() instanceof TaskCollectLiquid ? "task.touhou_little_maid.collect_liquid.desc"
+                : maid.getTask() instanceof TaskCooking ? "panel.touhou_little_maid.chef.task_hint"
+                : "gui.touhou_little_maid.default_task_config.title";
+        graphics.textWithWordWrap(font, Component.translatable(key), leftPos + 88, topPos + 38, 160, 0xFF555555);
     }
 }

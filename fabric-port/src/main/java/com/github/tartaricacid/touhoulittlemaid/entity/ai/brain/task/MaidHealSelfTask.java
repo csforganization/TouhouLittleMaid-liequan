@@ -3,9 +3,12 @@ package com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task;
 import cn.sh1rocu.touhoulittlemaid.util.transfer.ItemUtil;
 import com.github.tartaricacid.touhoulittlemaid.api.task.meal.IMaidMeal;
 import com.github.tartaricacid.touhoulittlemaid.api.task.meal.MaidMealType;
+import com.github.tartaricacid.touhoulittlemaid.entity.backpack.data.WorkInventory;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import com.github.tartaricacid.touhoulittlemaid.entity.passive.WorkHand;
 import com.github.tartaricacid.touhoulittlemaid.entity.task.meal.DefaultMaidHealSelfMeal;
 import com.github.tartaricacid.touhoulittlemaid.entity.task.meal.MaidMealManager;
+import com.github.tartaricacid.touhoulittlemaid.entity.task.meal.MealItems;
 import com.github.tartaricacid.touhoulittlemaid.util.HandUtils;
 import com.github.tartaricacid.touhoulittlemaid.util.ItemsUtil;
 import com.google.common.collect.ImmutableMap;
@@ -29,7 +32,7 @@ public class MaidHealSelfTask extends MaidCheckRateTask {
     protected boolean checkExtraStartConditions(ServerLevel serverLevel, EntityMaid maid) {
         if (super.checkExtraStartConditions(serverLevel, maid)) {
             float missingHealth = maid.getMaxHealth() - maid.getHealth();
-            return !maid.isUsingItem() && !maid.isSleeping() && maid.getTask().enableEating(maid)
+            return !WorkHand.busy(maid) && maid.getTask().enableEating(maid)
                     && missingHealth >= MAX_CHECK_MISSING_HEATH;
         }
         return false;
@@ -60,7 +63,8 @@ public class MaidHealSelfTask extends MaidCheckRateTask {
             if (stack.isEmpty()) continue;
             for (IMaidMeal meal : maidMeals) {
                 if (meal.canMaidEat(maid, stack, eatHand)) {
-                    ItemStack food = ItemsUtil.extractItem(backpackInv, slot, stack.getCount(), false, null);
+                    int take = stack.getCount() > 1 && MealItems.isDrink(stack) ? 1 : stack.getCount();
+                    ItemStack food = ItemsUtil.extractItem(backpackInv, slot, take, false, null);
                     if (food.isEmpty()) return;
                     ItemStack previous = maid.getItemInHand(eatHand).copy();
                     maid.setItemInHand(eatHand, food);
@@ -70,6 +74,16 @@ public class MaidHealSelfTask extends MaidCheckRateTask {
                 }
             }
         }
+        if (WorkInventory.active(maid)) {
+            var hand = eatHand;
+            var food = WorkInventory.extract(maid, backpackInv,
+                    s -> maidMeals.stream().anyMatch(m -> m.canMaidEat(maid, s, hand)), 1, null);
+            if (!food.isEmpty()) {
+                maid.memoryHandItemStack(maid.getItemInHand(hand).copy());
+                maid.setItemInHand(hand, food);
+                eatInHand(maid, hand, maidMeals);
+            }
+        }
     }
 
     private static boolean eatInHand(EntityMaid maid, InteractionHand hand, List<IMaidMeal> meals) {
@@ -77,6 +91,7 @@ public class MaidHealSelfTask extends MaidCheckRateTask {
         if (stack.isEmpty()) return false;
         for (IMaidMeal meal : meals) {
             if (meal.canMaidEat(maid, stack, hand)) {
+                if (!MealItems.prepareServing(maid, stack)) return false;
                 meal.onMaidEat(maid, stack, hand);
                 return true;
             }

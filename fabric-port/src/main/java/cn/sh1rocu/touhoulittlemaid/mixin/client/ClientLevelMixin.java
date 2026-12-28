@@ -2,7 +2,9 @@ package cn.sh1rocu.touhoulittlemaid.mixin.client;
 
 import cn.sh1rocu.touhoulittlemaid.api.extension.HasClientExtensionsBlock;
 import cn.sh1rocu.touhoulittlemaid.api.extension.IEntity;
+import com.github.tartaricacid.touhoulittlemaid.client.renderer.entity.CorrectionTrails;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import com.github.tartaricacid.touhoulittlemaid.entity.projectile.EntityDanmaku;
 import com.llamalad7.mixinextras.injector.wrapoperation.Operation;
 import com.llamalad7.mixinextras.injector.wrapoperation.WrapOperation;
 import com.llamalad7.mixinextras.sugar.Local;
@@ -33,6 +35,11 @@ public abstract class ClientLevelMixin extends Level {
 
     protected ClientLevelMixin(WritableLevelData levelData, ResourceKey<Level> dimension, RegistryAccess registryAccess, Holder<DimensionType> dimensionTypeRegistration, boolean isClientSide, boolean isDebug, long biomeZoomSeed, int maxChainedNeighborUpdates) {
         super(levelData, dimension, registryAccess, dimensionTypeRegistration, isClientSide, isDebug, biomeZoomSeed, maxChainedNeighborUpdates);
+    }
+
+    @Inject(method = "tickNonPassenger", at = @At("TAIL"))
+    private void tlm$sampleCorrectionTrail(Entity entity, CallbackInfo ci) {
+        if (entity instanceof EntityDanmaku shot) CorrectionTrails.sample(minecraft, shot);
     }
 
     // 玩家已移动，乘客还在上一刻的挂点。先与玩家上一刻的位置比较，保留快速移动时的插值。

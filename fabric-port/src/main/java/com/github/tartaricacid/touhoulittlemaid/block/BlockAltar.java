@@ -155,19 +155,22 @@ public class BlockAltar extends Block implements EntityBlock, IBlockExploded, Ha
 
     private void restoreStorageBlock(Level worldIn, BlockPos currentPos, PosListData posList) {
         for (BlockPos storagePos : posList.getData()) {
-            if (storagePos.equals(currentPos)) {
+            if (storagePos.equals(currentPos) || !worldIn.hasChunkAt(storagePos)) {
                 continue;
             }
             getAltar(worldIn, storagePos).ifPresent(altar -> {
                 BlockState storageState = altar.getStorageState();
-                worldIn.setBlock(storagePos, storageState, Block.UPDATE_ALL);
+                if (!storageState.isAir() && !storageState.hasBlockEntity()
+                        && altar.getBlockPosList().getData().equals(posList.getData())) {
+                    worldIn.setBlock(storagePos, storageState, Block.UPDATE_ALL);
+                }
             });
         }
         worldIn.playSound(null, currentPos, BEACON_DEACTIVATE, BLOCKS, 1.5f, 1);
     }
 
     private void takeOutItem(ServerLevel world, BlockEntityAltar altar, Player player) {
-        if (altar.isCanPlaceItem() && !ItemUtil.getStack(altar.handler, 0).isEmpty()) {
+        if (!ItemUtil.getStack(altar.handler, 0).isEmpty()) {
             ItemStack extractItem = ItemsUtil.extractItem(altar.handler, 0, 1, false, null);
             player.getInventory().placeItemBackInInventory(extractItem);
             world.playSound(null, altar.getBlockPos(), ITEM_FRAME_REMOVE_ITEM, PLAYERS, 1, 1);
@@ -194,8 +197,9 @@ public class BlockAltar extends Block implements EntityBlock, IBlockExploded, Ha
         }
         List<ItemStack> items = new ArrayList<>(posList.size());
         for (BlockPos pos : posList) {
-            if (!(world.getBlockEntity(pos) instanceof BlockEntityAltar other) || !other.isCanPlaceItem()
-                    || !other.getCanPlaceItemPosList().getData().equals(posList)) {
+            if (!world.hasChunkAt(pos) || !(world.getBlockEntity(pos) instanceof BlockEntityAltar other)
+                    || !other.isCanPlaceItem() || !other.getCanPlaceItemPosList().getData().equals(posList)
+                    || !other.getBlockPosList().getData().equals(altar.getBlockPosList().getData())) {
                 return;
             }
             items.add(other.getStorageItem());
@@ -219,21 +223,27 @@ public class BlockAltar extends Block implements EntityBlock, IBlockExploded, Ha
     ) {
         ResourceKey<Recipe<?>> key = holder.id();
         AltarRecipe recipe = holder.value();
-        PowerAttachment power = playerIn.getAttachedOrCreate(InitDataAttachment.POWER_NUM).copy();
-
-        if (power.get() < recipe.getPower()) {
-            playerIn.sendSystemMessage(Component.translatable("message.touhou_little_maid.altar.not_enough_power"));
+        float cost = recipe.cost().resolve(playerIn);
+        var remaining = PowerAttachment.afterPayment(playerIn, cost);
+        if (remaining == null) {
+            if (recipe.cost().full()) {
+                var balance = playerIn.getAttached(InitDataAttachment.POWER_NUM);
+                playerIn.sendSystemMessage(Component.translatable("message.touhou_little_maid.altar.full_power",
+                        PowerAttachment.format(balance == null ? 0 : balance.get()), PowerAttachment.format(cost)));
+            } else {
+                playerIn.sendSystemMessage(Component.translatable("message.touhou_little_maid.altar.not_enough_power"));
+            }
             return;
         }
 
         BlockPos centrePos = getCentrePos(altar.getBlockPosList(), altar.getBlockPos());
+        if (centrePos == null || !world.hasChunkAt(centrePos)) return;
         if (!recipe.trySpawnOutputEntity(world, centrePos.above(2), inventory)) {
             playerIn.sendSystemMessage(Component.translatable("message.touhou_little_maid.altar.craft_failed"));
             return;
         }
 
-        power.min(recipe.getPower());
-        playerIn.setAttached(InitDataAttachment.POWER_NUM, power);
+        playerIn.setAttached(InitDataAttachment.POWER_NUM, remaining);
         removeAllAltarItem(world, altar);
         spawnParticleInCentre(world, centrePos);
         world.playSound(null, centrePos, InitSounds.ALTAR_CRAFT, PLAYERS, 1.0f, 1.0f);
@@ -242,22 +252,26 @@ public class BlockAltar extends Block implements EntityBlock, IBlockExploded, Ha
         }
     }
 
-    private BlockPos getCentrePos(PosListData posList, BlockPos posClick) {
-        int x = 0;
+    private @Nullable BlockPos getCentrePos(PosListData posList, BlockPos posClick) {
+        long x = 0;
         int y = posClick.getY() - 2;
-        int z = 0;
+        long z = 0;
+        int bases = 0;
         for (BlockPos pos : posList.getData()) {
             if (pos.getY() == y) {
+                bases++;
                 x += pos.getX();
                 z += pos.getZ();
             }
         }
-        return new BlockPos(x / 8, y, z / 8);
+        return bases == 8 ? new BlockPos((int) (x / 8), y, (int) (z / 8)) : null;
     }
 
     private void removeAllAltarItem(ServerLevel world, BlockEntityAltar altar) {
         for (BlockPos pos : altar.getCanPlaceItemPosList().getData()) {
+            if (!world.hasChunkAt(pos)) continue;
             getAltar(world, pos).ifPresent(te -> {
+                if (!te.getCanPlaceItemPosList().getData().equals(altar.getCanPlaceItemPosList().getData())) return;
                 te.handler.set(0, ItemVariant.blank(), 0);
                 te.refresh();
                 spawnParticleInCentre(world, te.getBlockPos());

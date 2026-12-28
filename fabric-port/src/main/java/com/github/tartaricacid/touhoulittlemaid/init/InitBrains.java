@@ -39,6 +39,13 @@ public interface InitBrains {
             new MemoryModuleType<>(Optional.empty())
     );
 
+    // 兼容旧数据包和注册表引用。两项记忆在 1.0.24 就不持久化，不额外安装传感器或行为。
+    Activity EMERGENCY_COMBAT = registerActivity("emergency_combat", new Activity("tlm_emergency_combat"));
+    MemoryModuleType<Boolean> EMERGENCY_COMBAT_ACTIVE = registerMemoryModuleType(
+            "emergency_combat_active", new MemoryModuleType<>(Optional.empty()));
+    MemoryModuleType<Long> MAID_EDIBLE_HOLD_EXPIRY = registerMemoryModuleType(
+            "maid_edible_hold_expiry", new MemoryModuleType<>(Optional.empty()));
+
     SensorType<MaidNearestLivingEntitySensor> MAID_NEAREST_LIVING_ENTITY_SENSOR = registerSensorType(
             "maid_nearest_living_entity",
             new SensorType<>(MaidNearestLivingEntitySensor::new)

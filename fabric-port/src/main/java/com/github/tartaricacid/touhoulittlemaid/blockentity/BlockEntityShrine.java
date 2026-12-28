@@ -1,11 +1,11 @@
 package com.github.tartaricacid.touhoulittlemaid.blockentity;
 
-import cn.sh1rocu.touhoulittlemaid.util.neoforge.ValueInputUtil;
 import cn.sh1rocu.touhoulittlemaid.util.neoforge.ValueOutputUtil;
 import cn.sh1rocu.touhoulittlemaid.util.transfer.ItemStacksResourceHandler;
 import cn.sh1rocu.touhoulittlemaid.util.transfer.ItemUtil;
 import com.github.tartaricacid.touhoulittlemaid.init.InitBlocks;
 import com.github.tartaricacid.touhoulittlemaid.inventory.handler.ShrineItemHandler;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacySlots;
 import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
 import net.fabricmc.fabric.api.transfer.v1.transaction.Transaction;
 import net.minecraft.core.BlockPos;
@@ -33,7 +33,7 @@ public class BlockEntityShrine extends BlockEntityBase {
     @Override
     public void loadAdditional(ValueInput input) {
         super.loadAdditional(input);
-        ValueInputUtil.readChild(input, STORAGE_ITEM, handler);
+        handler.deserialize(LegacySlots.blockStorage(input, STORAGE_ITEM));
     }
 
     @Override

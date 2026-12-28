@@ -6,11 +6,17 @@ import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.google.common.collect.Lists;
 import com.google.common.collect.Maps;
 import com.mojang.serialization.Codec;
+import com.mojang.serialization.DynamicOps;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.UUIDUtil;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.Tag;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
+import net.minecraft.resources.ResourceKey;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.world.level.ChunkPos;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.util.datafix.DataFixTypes;
 import net.minecraft.world.entity.player.Player;
@@ -37,28 +43,45 @@ public class MaidWorldData extends SavedData {
     ).apply(ins, (MaidWorldData::new)));
 
     private static final Identifier IDENTIFIER = IdentifierUtil.modLoc("world_data");
+    private static final SavedDataType<MaidWorldData> TYPE = new SavedDataType<>(IDENTIFIER, MaidWorldData::new, new MaidIndexCodec(), DataFixTypes.ENTITY_CHUNK);
     private final Map<UUID, List<MaidInfo>> infos;
+    // 只在内存中建立反向索引，保存格式及按主人排列的顺序保持不变。
+    private final Map<UUID, UUID> ownerByMaid = new HashMap<>();
+    private final Set<UUID> duplicates = new HashSet<>();
+    private long indexVersion;
     private final Map<UUID, List<MaidInfo>> tombstones;
 
     private MaidWorldData(Map<UUID, List<MaidInfo>> infos, Map<UUID, List<MaidInfo>> tombstones) {
         this.infos = infos;
         this.tombstones = tombstones;
+        infos.forEach((owner, rows) -> {
+            for (var row : rows) {
+                UUID old = ownerByMaid.put(row.entityId(), owner);
+                if (old != null && !old.equals(owner)) duplicates.add(row.entityId());
+            }
+        });
     }
 
-    private MaidWorldData(Map<UUID, List<MaidInfo>> infos, Map<UUID, List<MaidInfo>> tombstones, boolean dirty) {
-        this.infos = infos;
-        this.tombstones = tombstones;
+    @Nullable MaidIndexCodec.Retained retained;
+
+    MaidWorldData(Map<UUID, List<MaidInfo>> infos, Map<UUID, List<MaidInfo>> tombstones, boolean dirty) {
+        this(infos, tombstones);
         this.setDirty(dirty);
     }
 
     private MaidWorldData() {
-        this.infos = Maps.newHashMap();
-        this.tombstones = Maps.newHashMap();
+        this(Maps.newHashMap(), Maps.newHashMap());
     }
 
     public static SavedDataType<@NotNull MaidWorldData> factory() {
-        // 可能是 ENTITY_CHUNK 吧
-        return new SavedDataType<@NotNull MaidWorldData>(IDENTIFIER, MaidWorldData::new, CODEC, DataFixTypes.ENTITY_CHUNK);
+        return TYPE;
+    }
+
+    /** 全量导入只接受能无损重建的 1.0.24 索引，不得把隔离行当成空行覆盖。 */
+    public static Optional<MaidWorldData> original(DynamicOps<Tag> ops, CompoundTag root) {
+        if (!(root.get("MaidInfos") instanceof CompoundTag) || !(root.get("MaidTombstones") instanceof CompoundTag)
+                || root.getBoolean("dirty").isEmpty() || root.contains("LiequanUnparsedIndex")) return Optional.empty();
+        return TYPE.codec().parse(ops, root).result().filter(data -> data.retained == null);
     }
 
     @Nullable
@@ -69,9 +92,7 @@ public class MaidWorldData extends SavedData {
                 return null;
             }
             SavedDataStorage storage = overWorld.getDataStorage();
-            MaidWorldData data = storage.computeIfAbsent(MaidWorldData.factory());
-            data.setDirty();
-            return data;
+            return storage.computeIfAbsent(MaidWorldData.factory());
         }
         return null;
     }
@@ -81,6 +102,8 @@ public class MaidWorldData extends SavedData {
         UUID ownerId = info.ownerId();
         List<MaidInfo> maidInfos = this.infos.computeIfAbsent(ownerId, uuid -> Lists.newArrayList());
         maidInfos.add(info);
+        ownerByMaid.put(info.entityId(), ownerId);
+        indexVersion++;
         this.setDirty();
     }
 
@@ -104,26 +127,59 @@ public class MaidWorldData extends SavedData {
     }
 
     public void removeInfo(UUID maidId) {
-        boolean changed = false;
-        var iterator = this.infos.entrySet().iterator();
-        while (iterator.hasNext()) {
-            List<MaidInfo> maidInfos = iterator.next().getValue();
-            if (maidInfos.removeIf(info -> info.entityId().equals(maidId))) {
-                changed = true;
-            }
-            if (maidInfos.isEmpty()) {
-                iterator.remove();
-            }
+        UUID owner = ownerByMaid.remove(maidId);
+        if (owner == null) return;
+        if (duplicates.remove(maidId)) {
+            // 仅跨主人重复的旧记录需要遍历清理，防止召回后残留第二条索引。
+            infos.values().removeIf(rows -> {
+                rows.removeIf(info -> info.entityId().equals(maidId));
+                return rows.isEmpty();
+            });
+        } else {
+            var rows = infos.get(owner);
+            rows.removeIf(info -> info.entityId().equals(maidId));
+            if (rows.isEmpty()) infos.remove(owner);
         }
-        if (changed) {
-            this.setDirty();
+        indexVersion++;
+        setDirty();
+    }
+
+    public long indexVersion() {
+        return indexVersion;
+    }
+
+    public java.util.stream.Stream<MaidInfo> allMaidInfos() {
+        return infos.values().stream().flatMap(Collection::stream);
+    }
+
+    public java.util.stream.Stream<MaidInfo> allTombstones() {
+        return tombstones.values().stream().flatMap(Collection::stream);
+    }
+
+    public boolean uniqueOwner(UUID owner, UUID maidId) {
+        return owner.equals(ownerByMaid.get(maidId)) && !duplicates.contains(maidId)
+                && (retained == null || !retained.contains(maidId));
+    }
+
+    /** 只能在旧记录所在实体区段已完整载入、并且所有维度均无该实体时纠正过时的位置。
+     * 调用方先查各维度的 UUID 登记表。这里不申请区块票，也不读区域文件。 */
+    public boolean canRetireLocation(ServerLevel level, UUID owner, UUID maidId) {
+        if (!containsMaid(maidId)) return true;
+        if (!uniqueOwner(owner, maidId)) return false;
+        int count = 0;
+        for (var row : infos.get(owner)) {
+            if (!row.entityId().equals(maidId)) continue;
+            if (++count != 1 || !owner.equals(row.ownerId())) return false;
+            var key = Identifier.tryParse(row.dimension());
+            if (key == null) return false;
+            var dimension = level.getServer().getLevel(ResourceKey.create(Registries.DIMENSION, key));
+            if (dimension == null || !dimension.entityManager.areEntitiesLoaded(ChunkPos.pack(row.chunkPos()))) return false;
         }
+        return count == 1;
     }
 
     public boolean containsMaid(UUID maidId) {
-        return this.infos.values().stream()
-                .flatMap(Collection::stream)
-                .anyMatch(info -> info.entityId().equals(maidId));
+        return ownerByMaid.containsKey(maidId) || retained != null && retained.contains(maidId);
     }
 
     @Nullable
@@ -134,6 +190,26 @@ public class MaidWorldData extends SavedData {
     @Nullable
     public List<MaidInfo> getPlayerMaidInfos(Player player) {
         return this.infos.get(player.getUUID());
+    }
+
+    /** 原服有些墓碑没有索引，有些只有墓碑 UUID。保留找到的原时间戳，重载不追加。 */
+    public void encounterTombstone(EntityTombstone tombstone) {
+        UUID owner = tombstone.getOwnerId();
+        if (owner.equals(net.minecraft.util.Util.NIL_UUID)) return;
+        var rows = tombstones.computeIfAbsent(owner, ignored -> Lists.newArrayList());
+        var link = Optional.ofNullable(tombstone.maidId());
+        var dimension = tombstone.level().dimension().identifier().toString();
+        var pos = tombstone.blockPosition();
+        for (int i = 0; i < rows.size(); i++) {
+            var row = rows.get(i);
+            if (!row.entityId().equals(tombstone.getUUID())) continue;
+            if (!owner.equals(row.ownerId()) || row.maidId().isPresent() || link.isEmpty()) return;
+            rows.set(i, new MaidInfo(dimension, pos, owner, row.entityId(), row.timestamp(), row.name(), link));
+            setDirty();
+            return;
+        }
+        addTombstones(new MaidInfo(dimension, pos, owner, tombstone.getUUID(), System.currentTimeMillis(),
+                tombstone.getMaidName(), link));
     }
 
     public void addTombstones(MaidInfo info) {
@@ -151,7 +227,14 @@ public class MaidWorldData extends SavedData {
         UUID tombstoneId = tombstone.getUUID();
         long timestamp = System.currentTimeMillis();
         Component name = maid.getDisplayName();
-        this.addTombstones(new MaidInfo(dimension, chunkPos, ownerId, tombstoneId, timestamp, name));
+        this.addTombstones(new MaidInfo(dimension, chunkPos, ownerId, tombstoneId, timestamp, name, java.util.Optional.of(maid.getUUID())));
+    }
+
+    public void removeMaidTombstones(UUID maidId) {
+        tombstones.values().removeIf(rows -> {
+            if (rows.removeIf(row -> maidId.equals(row.maidId().orElse(null)))) setDirty();
+            return rows.isEmpty();
+        });
     }
 
     public void removeTombstones(EntityTombstone tombstone) {

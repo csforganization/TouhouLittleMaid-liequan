@@ -3,9 +3,12 @@ package com.github.tartaricacid.touhoulittlemaid.entity.item;
 import com.github.tartaricacid.touhoulittlemaid.api.task.IMaidTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.favorability.FavorabilityManager;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import com.github.tartaricacid.touhoulittlemaid.migration.HeldFields;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacyRecord;
 import com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.Identifier;
@@ -19,6 +22,8 @@ import net.minecraft.world.level.storage.ValueInput;
 import net.minecraft.world.level.storage.ValueOutput;
 import net.minecraft.world.phys.Vec3;
 import org.apache.commons.lang3.StringUtils;
+
+import javax.annotation.Nullable;
 
 import static net.minecraft.network.syncher.EntityDataSerializers.STRING;
 
@@ -36,6 +41,7 @@ public class EntitySit extends Entity {
 
     private int passengerTick = 0;
     private BlockPos associatedBlockPos = BlockPos.ZERO;
+    private @Nullable CompoundTag held;
 
     public EntitySit(EntityType<?> entityTypeIn, Level level) {
         super(entityTypeIn, level);
@@ -55,15 +61,25 @@ public class EntitySit extends Entity {
 
     @Override
     protected void readAdditionalSaveData(ValueInput input) {
-        input.getString("SitJoyType").ifPresent(this::setJoyType);
-        input.read("AssociatedBlockPos", BlockPos.CODEC)
-                .ifPresent(blockPos -> this.associatedBlockPos = blockPos);
+        var raw = LegacyRecord.source(input);
+        held = HeldFields.read(raw, HeldFields.ENTITY);
+        var type = input.getStringOr("SitJoyType", "");
+        var target = raw == null ? input.read("AssociatedBlockPos", BlockPos.CODEC).orElse(null)
+                : LegacyRecord.point(raw.get("AssociatedBlockPos"));
+        boolean local = target != null && target.closerToCenterThan(position(), 4);
+        if (raw != null && (raw.contains("AssociatedBlockPos") && !local || !LegacyRecord.safeText(type)
+                || raw.contains("SitJoyType") && raw.getString("SitJoyType").isEmpty())) {
+            held = HeldFields.keep(held, raw, "SitJoyType", "AssociatedBlockPos");
+        }
+        setJoyType(local ? type : "");
+        associatedBlockPos = local ? target : blockPosition();
     }
 
     @Override
     protected void addAdditionalSaveData(ValueOutput output) {
         output.putString("SitJoyType", this.getJoyType());
         output.store("AssociatedBlockPos", BlockPos.CODEC, this.associatedBlockPos);
+        HeldFields.saveEntity(output, held);
     }
 
     @Override
@@ -71,7 +87,7 @@ public class EntitySit extends Entity {
         if (!this.level.isClientSide()) {
             this.checkBelowWorld();
             this.checkPassengers();
-            if (this.getFirstPassenger() instanceof EntityMaid maid) {
+            if (this.getFirstPassenger() instanceof EntityMaid maid && !maid.legacyBlocked()) {
                 this.tickMaid(maid);
             }
         }
@@ -174,6 +190,6 @@ public class EntitySit extends Entity {
     }
 
     public void setJoyType(String type) {
-        this.entityData.set(SIT_TYPE, type);
+        this.entityData.set(SIT_TYPE, LegacyRecord.safeText(type) ? type : "");
     }
 }

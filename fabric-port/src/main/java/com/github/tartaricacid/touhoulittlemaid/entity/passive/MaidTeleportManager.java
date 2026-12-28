@@ -61,6 +61,7 @@ public class MaidTeleportManager {
     }
 
     private boolean canTeleportTo(BlockPos pos) {
+        if (!maid.level().isLoaded(pos) || !maid.level().getWorldBorder().isWithinBounds(pos)) return false;
         // 先检查下方方块是否在黑名单中
         BlockState blockState = maid.level().getBlockState(pos.below());
         if (blockState.is(TagBlock.MAID_AVOID_BLOCK)) {
@@ -70,14 +71,15 @@ public class MaidTeleportManager {
         // 再检查路径节点类型和碰撞箱
         PathType pathNodeType = WalkNodeEvaluator.getPathTypeStatic(maid, pos);
         if (pathNodeType == PathType.WALKABLE || pathNodeType == PathType.WATER) {
-            BlockPos blockPos = pos.subtract(maid.blockPosition());
-            return maid.level().noCollision(maid, maid.getBoundingBox().move(blockPos));
+            // 与 snapTo 的实际落点一致，不能把起点偏移或跳跃时的高度带入碰撞检查。
+            return maid.level().noCollision(maid, maid.getBoundingBox().move(
+                    pos.getX() + 0.5 - maid.getX(), pos.getY() - maid.getY(), pos.getZ() + 0.5 - maid.getZ()));
         }
         return false;
     }
 
     private boolean teleportTooClosed(LivingEntity owner, int x, int z) {
-        return Math.abs(x - owner.getX()) < 2 && Math.abs(z - owner.getZ()) < 2;
+        return Math.abs(x + 0.5 - owner.getX()) < 2 && Math.abs(z + 0.5 - owner.getZ()) < 2;
     }
 
     private boolean maybeTeleportTo(LivingEntity owner, int x, int y, int z) {

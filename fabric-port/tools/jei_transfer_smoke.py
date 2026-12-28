@@ -87,7 +87,7 @@ def client_only(game, owner):
     equip(game, owner, 'crafting_table_backpack', 'crafting_table_backpack', 'craft-empty')
     catalog = owner.command('CATALOG', r'TLM_TRANSFER catalog (.*)$')[1]
     owner.expect('TLM_TRANSFER done CATALOG$')
-    require(re.fullmatch(r'server=false synced=true fallback=false total=49 altar=49/49 '
+    require(re.fullmatch(r'server=false synced=true fallback=false total=54 altar=54/54 '
                          r'craft=0 smelt=0 fuel=[1-9]\d* fuelOnly=true', catalog), 'Wrong JEI catalog: ' + catalog)
     swap(game, owner, 59, 'oak_log', 1)
     place(game, 'inventory.0', 'minecraft:emerald 5')
@@ -225,7 +225,7 @@ def check_return(game, owner, original):
     counts(game, oak_log=1, iron_block=1, gold_ingot=0, emerald=0)
     catalog = owner.command('CATALOG', r'TLM_TRANSFER catalog (.*)$')[1]
     owner.expect('TLM_TRANSFER done CATALOG$')
-    require(re.fullmatch(r'server=true synced=true fallback=false total=\d+ altar=49/49 '
+    require(re.fullmatch(r'server=true synced=true fallback=false total=\d+ altar=54/54 '
                          r'craft=[1-9]\d* smelt=[1-9]\d* fuel=[1-9]\d* fuelOnly=false', catalog), catalog)
 
 
@@ -247,8 +247,29 @@ def run():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument('--client-only', action='store_true', help='JEI on the owner client only; test manual recovery')
     mode.add_argument('--round-trip', action='store_true', help='Visit a second server without JEI before smelting')
+    mode.add_argument('--altar', action='store_true', help='Check all six full-power altar displays including the linked chef hat')
     args = parser.parse_args()
+    if args.altar:
+        return altar_costs()
     exercise(args.client_only, round_trip if args.round_trip else None)
+
+
+def check_altar_pages(owner, send=actions, capture='SHOT', close='BACK'):
+    for item in ('scarlet_chef_hat', 'ibuki_gourd', 'mini_hakkero', 'alice_doll', 'inventory_astrolabe', 'recall_bell'):
+        send(owner, 'ALTAR ' + item, capture + ' altar_' + item, close)
+        require((owner.cwd / 'screenshots' / ('altar_' + item + '.png')).is_file(), 'Missing altar screenshot ' + item)
+    require('Error drawing recipe' not in owner.log.read_text(), 'Recipe display error')
+    print('PASS six full prices and 49 fixed prices in the JEI catalog, including Cookery')
+
+
+def altar_costs():
+    artifact = verify()
+    extras = (*COMMON[:2], COMMON[-1])
+    work, port, cp = prepare_server(artifact, 'jei-transfer-', extras)
+    with server(work, cp, 'dedicated', port) as game:
+        setup(game)
+        with client_session(work, artifact, port, game, 'TRANSFER', extras=extras, probe='JeiTransferProbe') as owner:
+            check_altar_pages(owner)
 
 
 def exercise(client_only_mode=False, trip=None):

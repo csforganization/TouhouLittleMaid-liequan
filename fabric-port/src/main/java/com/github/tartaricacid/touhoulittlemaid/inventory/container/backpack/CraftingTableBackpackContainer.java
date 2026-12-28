@@ -34,6 +34,10 @@ public final class CraftingTableBackpackContainer extends UtilityStorageContaine
         }
     }
 
+    public java.util.List<ItemStack> samples() {
+        return java.util.stream.IntStream.range(0, 9).mapToObj(i -> grid.getItem(i).copyWithCount(1)).toList();
+    }
+
     @Override
     public void slotsChanged(Container container) {
         if (!(player instanceof ServerPlayer serverPlayer)) {

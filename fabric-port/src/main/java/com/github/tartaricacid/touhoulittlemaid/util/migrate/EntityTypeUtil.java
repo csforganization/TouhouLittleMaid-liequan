@@ -16,7 +16,7 @@ public final class EntityTypeUtil {
 
     public static Optional<EntityType<?>> byString(String id) {
         Identifier identifier = Identifier.tryParse(id);
-        return BuiltInRegistries.ENTITY_TYPE.getOptional(identifier);
+        return identifier == null ? Optional.empty() : BuiltInRegistries.ENTITY_TYPE.getOptional(identifier);
     }
 
     public static EntityType<?> wolf() {

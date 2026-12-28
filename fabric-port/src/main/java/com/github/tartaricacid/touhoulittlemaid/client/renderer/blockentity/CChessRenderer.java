@@ -102,6 +102,7 @@ public class CChessRenderer implements BlockEntityRenderer<BlockEntityCChess, CC
         state.isRepeat = te.isRepeat();
         state.isMoveNumberLimit = te.isMoveNumberLimit();
         state.isPlayerTurn = te.isPlayerTurn();
+        state.winner = te.match().winner();
         state.chessCounter = te.getChessCounter();
     }
 
@@ -258,6 +259,9 @@ public class CChessRenderer implements BlockEntityRenderer<BlockEntityCChess, CC
 
     @Nullable
     private FormattedCharSequence getLoseTipText(CChessRenderState state) {
+        if (!state.winner.isEmpty()) {
+            return Component.translatable("panel.touhou_little_maid.match.winner", state.winner).getVisualOrderText();
+        }
         if (state.isCheckmate) {
             if (state.isPlayerTurn) {
                 return LOSE_TIP_COMPONENT.getVisualOrderText();

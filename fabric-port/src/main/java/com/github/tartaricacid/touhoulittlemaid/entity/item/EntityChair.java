@@ -4,6 +4,8 @@ import com.github.tartaricacid.touhoulittlemaid.client.entity.GeckoChairEntity;
 import com.github.tartaricacid.touhoulittlemaid.config.subconfig.ChairConfig;
 import com.github.tartaricacid.touhoulittlemaid.init.InitItems;
 import com.github.tartaricacid.touhoulittlemaid.item.ItemChair;
+import com.github.tartaricacid.touhoulittlemaid.migration.HeldFields;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacyRecord;
 import com.github.tartaricacid.touhoulittlemaid.network.message.OpenChairGuiPackage;
 import com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil;
 import com.mojang.serialization.Codec;
@@ -12,6 +14,7 @@ import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.core.UUIDUtil;
 import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.syncher.EntityDataAccessor;
 import net.minecraft.network.syncher.SynchedEntityData;
 import net.minecraft.resources.Identifier;
@@ -56,6 +59,7 @@ public class EntityChair extends AbstractEntityFromItem implements OwnableEntity
 
     private static final String DEFAULT_MODEL_ID = "touhou_little_maid:cushion";
     private static final String OWNER_TAG = "Owner";
+    private @Nullable CompoundTag held;
 
     // 仅用于 geckolib 格式的自定义坐垫模型渲染
     private @Nullable GeckoChairEntity animatable = null;
@@ -88,15 +92,10 @@ public class EntityChair extends AbstractEntityFromItem implements OwnableEntity
 
     @Override
     protected void pushEntities() {
-        if (!isTameableCanRide()) {
-            return;
-        }
-        if (!level.isClientSide()) {
-            AABB aabb = getBoundingBox().expandTowards(0, 0.5, 0);
-            level.getEntitiesOfClass(TamableAnimal.class, aabb, this::canRide)
-                    .stream().findFirst()
-                    .ifPresent(e -> e.startRiding(this));
-        }
+        if (level.isClientSide() || isVehicle() || !isTameableCanRide()) return;
+        AABB aabb = getBoundingBox().expandTowards(0, 0.5, 0);
+        var candidates = level.getEntitiesOfClass(TamableAnimal.class, aabb, this::canRide);
+        if (!candidates.isEmpty()) candidates.getFirst().startRiding(this);
     }
 
     private boolean canRide(TamableAnimal e) {
@@ -159,10 +158,22 @@ public class EntityChair extends AbstractEntityFromItem implements OwnableEntity
     @Override
     public void readAdditionalSaveData(ValueInput input) {
         super.readAdditionalSaveData(input);
-        input.read(MODEL_ID_TAG_NAME, Codec.STRING).ifPresent(this::setModelId);
-        input.read(MOUNTED_HEIGHT_TAG_NAME, Codec.FLOAT).ifPresent(this::setMountedHeight);
-        input.read(TAMEABLE_CAN_RIDE_TAG_NAME, Codec.BOOL).ifPresent(this::setTameableCanRide);
+        var raw = LegacyRecord.source(input);
+        held = HeldFields.read(raw, HeldFields.ENTITY);
+        String model = input.getStringOr(MODEL_ID_TAG_NAME, DEFAULT_MODEL_ID);
+        double height = input.getDoubleOr(MOUNTED_HEIGHT_TAG_NAME, Double.NaN);
+        if (raw != null && (raw.contains(MODEL_ID_TAG_NAME) && !LegacyRecord.validId(raw.getStringOr(MODEL_ID_TAG_NAME, ""))
+                || raw.contains(MOUNTED_HEIGHT_TAG_NAME) && !(height >= -0.5 && height <= 2.5)
+                || raw.contains(TAMEABLE_CAN_RIDE_TAG_NAME) && !LegacyRecord.integer(raw.get(TAMEABLE_CAN_RIDE_TAG_NAME), 0, 1))) {
+            held = HeldFields.keep(held, raw, MODEL_ID_TAG_NAME, MOUNTED_HEIGHT_TAG_NAME, TAMEABLE_CAN_RIDE_TAG_NAME);
+        }
+        setModelId(model);
+        setMountedHeight((float) height);
+        setTameableCanRide(input.getBooleanOr(TAMEABLE_CAN_RIDE_TAG_NAME, true));
         this.setOwnerReference(EntityReference.read(input, OWNER_TAG));
+        if (raw != null && raw.contains(OWNER_TAG) && getOwnerReference() == null) {
+            held = HeldFields.keep(held, raw, OWNER_TAG);
+        }
     }
 
     @Override
@@ -172,6 +183,7 @@ public class EntityChair extends AbstractEntityFromItem implements OwnableEntity
         output.store(MOUNTED_HEIGHT_TAG_NAME, Codec.FLOAT, getMountedHeight());
         output.store(TAMEABLE_CAN_RIDE_TAG_NAME, Codec.BOOL, isTameableCanRide());
         EntityReference.store(this.getOwnerReference(), output, OWNER_TAG);
+        HeldFields.saveEntity(output, held);
     }
 
     @Nullable
@@ -189,7 +201,7 @@ public class EntityChair extends AbstractEntityFromItem implements OwnableEntity
     }
 
     public void setModelId(String modelId) {
-        this.entityData.set(MODEL_ID, modelId);
+        this.entityData.set(MODEL_ID, LegacyRecord.validId(modelId) ? modelId : DEFAULT_MODEL_ID);
     }
 
     public float getMountedHeight() {
@@ -197,7 +209,7 @@ public class EntityChair extends AbstractEntityFromItem implements OwnableEntity
     }
 
     public void setMountedHeight(float height) {
-        height = Mth.clamp(height, -0.5f, 2.5f);
+        height = Float.isFinite(height) ? Mth.clamp(height, -0.5f, 2.5f) : 0f;
         this.entityData.set(MOUNTED_HEIGHT, height);
     }
 
@@ -244,11 +256,16 @@ public class EntityChair extends AbstractEntityFromItem implements OwnableEntity
     @Override
     protected ItemStack getKilledStack() {
         ItemStack instance = InitItems.CHAIR.getDefaultInstance();
+        HeldFields.saveItem(instance, held);
         ItemChair.Data data = new ItemChair.Data(
                 getModelId(), getMountedHeight(),
                 isTameableCanRide(), isNoGravity()
         );
         return ItemChair.setData(instance, data);
+    }
+
+    public void loadStoredFields(ItemStack item) {
+        held = HeldFields.fromItem(item);
     }
 
     @Nullable

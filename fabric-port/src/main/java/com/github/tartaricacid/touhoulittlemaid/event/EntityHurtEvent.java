@@ -29,6 +29,7 @@ public final class EntityHurtEvent {
         if (victim instanceof LivingEntity living && thrower.isAlliedTo(living)) {
             return true;
         }
-        return MaidConfig.MAID_RANGED_ATTACK_IGNORE.get().contains(BuiltInRegistries.ENTITY_TYPE.getKey(victim.getType()).toString());
+        var ignored = MaidConfig.MAID_RANGED_ATTACK_IGNORE.get();
+        return !ignored.isEmpty() && ignored.contains(BuiltInRegistries.ENTITY_TYPE.getKey(victim.getType()).toString());
     }
 }

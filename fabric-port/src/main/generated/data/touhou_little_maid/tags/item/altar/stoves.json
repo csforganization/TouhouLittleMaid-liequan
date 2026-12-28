@@ -1,0 +1,12 @@
+{
+  "values": [
+    {
+      "id": "kaleidoscope_cookery:stove",
+      "required": false
+    },
+    {
+      "id": "farmersdelight:stove",
+      "required": false
+    }
+  ]
+}

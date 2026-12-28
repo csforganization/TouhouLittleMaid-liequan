@@ -38,7 +38,7 @@ public class MultiBlockAltar implements IMultiBlock {
 
     @Override
     public boolean isMatch(Level world, BlockPos posStart, Direction direction, StructureTemplate template) {
-        if (template.palettes.isEmpty()) {
+        if (template.palettes.isEmpty() || template.palettes.getFirst().blocks().size() > PosListData.MAX_SIZE) {
             return false;
         }
         var size = template.getSize();

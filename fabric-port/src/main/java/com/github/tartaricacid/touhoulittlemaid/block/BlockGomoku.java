@@ -1,5 +1,6 @@
 package com.github.tartaricacid.touhoulittlemaid.block;
 
+import com.github.tartaricacid.touhoulittlemaid.blockentity.BlockEntityBoard;
 import cn.sh1rocu.touhoulittlemaid.api.extension.IBlockExploded;
 import com.github.tartaricacid.touhoulittlemaid.advancements.maid.TriggerType;
 import com.github.tartaricacid.touhoulittlemaid.api.block.IBoardGameBlock;
@@ -10,7 +11,6 @@ import com.github.tartaricacid.touhoulittlemaid.blockentity.BlockEntityGomoku;
 import com.github.tartaricacid.touhoulittlemaid.blockentity.BlockEntityJoy;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.MaidGomokuAI;
 import com.github.tartaricacid.touhoulittlemaid.entity.favorability.Type;
-import com.github.tartaricacid.touhoulittlemaid.entity.item.EntitySit;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.init.InitItems;
 import com.github.tartaricacid.touhoulittlemaid.init.InitSounds;
@@ -24,7 +24,6 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
 import net.minecraft.core.Vec3i;
 import net.minecraft.core.registries.Registries;
-import net.minecraft.network.chat.Component;
 import net.minecraft.resources.Identifier;
 import net.minecraft.resources.ResourceKey;
 import net.minecraft.server.level.ServerLevel;
@@ -299,25 +298,16 @@ public class BlockGomoku extends BlockJoy implements IBoardGameBlock, IBlockExpl
         Vec3 location = hit.getLocation().subtract(pos.getX(), pos.getY(), pos.getZ());
         Direction facing = state.getValue(FACING);
 
+        boolean reset = itemStack.isEmpty() && isClickChessBox(location.x, location.z, part, facing);
+        var decision = gomoku.match().interact(serverPlayer, maid, itemStack.isEmpty(), reset);
+        if (decision != null) return decision;
         if (creativeEdit) {
+            gomoku.match().clear(true);
             return onCreativePlayerClick(level, pos, item, gomoku, centerPos, location, part);
         }
-        if (!itemStack.isEmpty()) {
-            return gomoku.place(serverPlayer, maid, itemStack);
-        }
-
-        // 点击棋盒，重置棋盘
-        if (isClickChessBox(location.x, location.z, part, facing)) {
-            return gomoku.restart(maid);
-        }
-
-        // 检查女仆是否存在
-        if (maid == null) {
-            player.sendSystemMessage(Component.translatable("message.touhou_little_maid.gomoku.no_maid"));
-            return InteractionResult.FAIL;
-        }
-
-        if (!gomoku.isPlayerTurn()) {
+        if (!itemStack.isEmpty()) return gomoku.place(serverPlayer, maid, itemStack);
+        if (reset) return gomoku.restart(maid);
+        if (maid != null && !gomoku.isPlayerTurn()) {
             if (gomoku.getStatue() != Statue.IN_PROGRESS || gomoku.getLatestChessPoint().type != Point.BLACK) {
                 return InteractionResult.FAIL;
             }
@@ -332,7 +322,7 @@ public class BlockGomoku extends BlockJoy implements IBoardGameBlock, IBlockExpl
         }
 
         // 点击位置是否能下棋
-        Point playerPoint = new Point(clickPos[0], clickPos[1], Point.BLACK);
+        Point playerPoint = new Point(clickPos[0], clickPos[1], gomoku.isPlayerTurn() ? Point.BLACK : Point.WHITE);
         if (gomoku.getStatue() != Statue.IN_PROGRESS || chessData[playerPoint.x][playerPoint.y] != Point.EMPTY) {
             return InteractionResult.PASS;
         }
@@ -341,7 +331,7 @@ public class BlockGomoku extends BlockJoy implements IBoardGameBlock, IBlockExpl
         Statue statue = MaidGomokuAI.getStatue(chessData, playerPoint);
 
         // 和其他人的女仆对弈不加好感哦
-        if (statue == Statue.WIN && maid.isOwnedBy(player)) {
+        if (statue == Statue.WIN && maid != null && maid.isOwnedBy(player)) {
             maid.getFavorabilityManager().apply(Type.GOMOKU_WIN);
             maid.getGameManager().markStatue(false);
 
@@ -362,10 +352,10 @@ public class BlockGomoku extends BlockJoy implements IBoardGameBlock, IBlockExpl
                 1.0f, 0.8F + level.getRandom().nextFloat() * 0.4F);
 
         if (statue == Statue.IN_PROGRESS) {
-            gomoku.setPlayerTurn(false);
-            gomoku.requestMove(serverPlayer, maid);
+            gomoku.setPlayerTurn(!gomoku.isPlayerTurn());
+            if (maid != null) gomoku.requestMove(serverPlayer, maid);
         }
-
+        gomoku.match().moved(serverPlayer, maid, serverPlayer, statue == Statue.WIN, statue != Statue.IN_PROGRESS);
         gomoku.refresh();
         return InteractionResult.SUCCESS_SERVER;
     }
@@ -408,6 +398,7 @@ public class BlockGomoku extends BlockJoy implements IBoardGameBlock, IBlockExpl
             return;
         }
 
+        if (joy instanceof BlockEntityBoard board && !board.match().canSeatMaid()) return;
         Entity oldSitEntity = serverLevel.getEntity(joy.getSitId());
         if (oldSitEntity != null && oldSitEntity.isAlive()) {
             return;
@@ -416,14 +407,7 @@ public class BlockGomoku extends BlockJoy implements IBoardGameBlock, IBlockExpl
         Direction face = state.getValue(FACING).getClockWise();
         Vec3 position = new Vec3(0.5 + face.getStepX() * 1.5, 0.1, 0.5 + face.getStepZ() * 1.5);
         Vec3 corner = Vec3.atLowerCornerWithOffset(pos, position.x, position.y, position.z);
-        EntitySit newSitEntity = new EntitySit(level, corner, this.getTypeName(), pos);
-        newSitEntity.setYRot(face.getOpposite().toYRot() + this.sitYRot());
-        level.addFreshEntity(newSitEntity);
-
-        joy.setSitId(newSitEntity.getUUID());
-        joy.setChanged();
-
-        maid.startRiding(newSitEntity);
+        seatMaid(maid, joy, level, pos, corner, face.getOpposite().toYRot());
     }
 
     @Override

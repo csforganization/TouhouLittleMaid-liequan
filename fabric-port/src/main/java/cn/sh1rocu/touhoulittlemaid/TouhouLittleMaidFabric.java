@@ -1,5 +1,10 @@
 package cn.sh1rocu.touhoulittlemaid;
 
+import com.github.tartaricacid.touhoulittlemaid.game.HanetsukiGame;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacyMigration;
+import com.github.tartaricacid.touhoulittlemaid.blockentity.BoardMatch;
+import com.github.tartaricacid.touhoulittlemaid.entity.backpack.data.MaidAutomation;
+import com.github.tartaricacid.touhoulittlemaid.item.ItemChefHat;
 import cn.sh1rocu.touhoulittlemaid.api.event.*;
 import cn.sh1rocu.touhoulittlemaid.api.extension.IBedBlock;
 import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
@@ -48,7 +53,7 @@ public class TouhouLittleMaidFabric implements ModInitializer {
     public static final Identifier LOWEST = Identifier.fromNamespaceAndPath(TouhouLittleMaid.MOD_ID, "event_lowest_priority");
 
     @Nullable
-    private static WeakReference<MinecraftServer> server;
+    private static volatile WeakReference<MinecraftServer> server;
 
     @Nullable
     public static MinecraftServer getServer() {
@@ -78,8 +83,22 @@ public class TouhouLittleMaidFabric implements ModInitializer {
     }
 
     private void subscribeEvents() {
+        ItemChefHat.init();
+        MaidAutomation.init();
+        BoardMatch.init();
+        HanetsukiGame.init();
         ServerLifecycleEvents.SERVER_STARTING.register((server) -> TouhouLittleMaidFabric.server = new WeakReference<>(server));
+        ServerLifecycleEvents.SERVER_STARTED.register(LegacyMigration::verifyStarted);
+        ServerLifecycleEvents.SERVER_STARTED.register(EnterServerEvent::onPowerLimitChanged);
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> MaidBackupsManager.awaitPendingBackups());
+        ModConfigEvents.loading(TouhouLittleMaid.FABRIC_ID).register(ServerConfig::onLoading);
+        ModConfigEvents.reloading(TouhouLittleMaid.FABRIC_ID).register(config -> {
+            if (config.getType() != ModConfig.Type.SERVER) return;
+            MinecraftServer current = getServer();
+            if (current != null && current.isRunning()) {
+                current.execute(() -> EnterServerEvent.onPowerLimitChanged(current));
+            }
+        });
 
         // 女仆床使用原版 OCCUPIED 属性，入睡和离床由 Fabric 按实际状态写回。
         EntitySleepEvents.MODIFY_SLEEPING_DIRECTION.register((entity, sleepingPos, direction) -> {
@@ -97,7 +116,7 @@ public class TouhouLittleMaidFabric implements ModInitializer {
         });
         EntityDeathEvent.onEntityDeath();
         EntityDeathEvent.onPlayerCloned();
-        PotentialSpawnsEvent.CALLBACK.register(MobSpawnInfoRegistry::addMobSpawnInfo);
+        PotentialSpawnsEvent.CALLBACK.register(MobSpawnInfoRegistry.ADD_FAIRY);
         UseItemCallback.EVENT.register(CancelSaddleMaidEvent::onItemRightClick);
         UseEntityCallback.EVENT.register(CopyEntityIdEvent::copyEntityId);
         UseEntityCallback.EVENT.register(InstallChairEvent::onPlayerEntityInteract);
@@ -105,7 +124,6 @@ public class TouhouLittleMaidFabric implements ModInitializer {
         ProjectileImpactEvent.CALLBACK.register(EntityHurtEvent::onArrowImpact);
         ServerEntityEvents.ENTITY_LOAD.register(EntityJoinWorldEvent::onCreeperJoinWorld);
         ServerEntityEvents.ENTITY_LOAD.register(EntityJoinWorldEvent::onAnimalJoinWorld);
-        ServerEntityEvents.ENTITY_LOAD.register(EntityJoinWorldEvent::onPlayerJoinWorld);
         ModConfigEvents.loading(TouhouLittleMaid.FABRIC_ID).register(MaidMealRegConfigEvent::onEvent);
         EntityTrackingEvents.START_TRACKING.register(MaidTrackEvent::onTrackingPlayer);
         InteractMaidEvent.CALLBACK.register(ApplyGoldenAppleEvent::onInteractMaid);

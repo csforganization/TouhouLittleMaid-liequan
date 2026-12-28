@@ -1,7 +1,7 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.passive;
 
+import com.github.tartaricacid.touhoulittlemaid.entity.backpack.data.WorkInventory;
 import cn.sh1rocu.touhoulittlemaid.util.enchant.EnchantmentUtil;
-import cn.sh1rocu.touhoulittlemaid.util.transfer.ItemUtil;
 import com.github.tartaricacid.touhoulittlemaid.api.event.MaidAttackEvent;
 import com.github.tartaricacid.touhoulittlemaid.api.event.MaidDamageEvent;
 import com.github.tartaricacid.touhoulittlemaid.api.event.MaidHurtEvent;
@@ -11,11 +11,9 @@ import com.github.tartaricacid.touhoulittlemaid.api.task.IMaidTask;
 import com.github.tartaricacid.touhoulittlemaid.api.task.IRangedAttackTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidUseShieldTask;
 import com.github.tartaricacid.touhoulittlemaid.init.InitAttribute;
-import com.github.tartaricacid.touhoulittlemaid.util.ItemsUtil;
 import com.github.tartaricacid.touhoulittlemaid.util.functional.TriFunction;
 import com.github.tartaricacid.touhoulittlemaid.util.functional.TriPredicate;
-import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
-import net.fabricmc.fabric.api.transfer.v1.transaction.Transaction;
+import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
@@ -32,12 +30,18 @@ import net.minecraft.world.entity.LivingEntity;
 import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.Attributes;
 import net.minecraft.world.entity.ai.behavior.Behavior;
+import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.*;
 import net.minecraft.world.item.component.BlocksAttacks;
 import net.minecraft.world.item.enchantment.Enchantments;
+import net.minecraft.world.level.ClipContext;
 import net.minecraft.world.level.gameevent.GameEvent;
 import net.minecraft.world.phys.AABB;
+import net.minecraft.world.phys.HitResult;
+import net.minecraft.world.phys.Vec3;
+import net.minecraft.world.phys.shapes.CollisionContext;
+import net.minecraft.world.phys.shapes.Shapes;
 import org.apache.commons.lang3.mutable.MutableFloat;
 
 import javax.annotation.Nullable;
@@ -48,6 +52,28 @@ import java.util.function.BiPredicate;
 public class MaidCombatManager {
     private final EntityMaid maid;
     private final ItemCooldowns cooldowns;
+    // 只记射线曾经穿过的格子。是否仍为完整碰撞箱必须按本刻的上下文重新判断。
+    private record Obstacle(Vec3 from, Vec3 to, BlockPos pos, boolean crossesCube) {}
+    private static final int SIGHT_SLOTS = 32;
+    private Obstacle[] obstacles;
+    private BlockPos lastSearch;
+    private long retrySearch;
+
+    // 只延迟空手而归的整群扫描。受击、新一轮感知或移格立即唤醒，已有目标的校验和射击不经过这里。
+    public boolean canSearchRangedTarget() {
+        if (maid.getLastHurtByMob() != null) return true;
+        return (lastSearch == null || maid.level().getGameTime() >= retrySearch || !lastSearch.equals(maid.blockPosition()))
+                && maid.getBrain().hasMemoryValue(MemoryModuleType.NEAREST_LIVING_ENTITIES);
+    }
+
+    public void retryRangedSearch(long time) {
+        lastSearch = maid.blockPosition();
+        retrySearch = time + 4 - Math.floorMod(time + maid.getId(), 4);
+    }
+
+    public void wakeRangedSearch() {
+        lastSearch = null;
+    }
 
     @Nullable
     private Behavior<EntityMaid> combatUseTask;
@@ -60,6 +86,48 @@ public class MaidCombatManager {
     public MaidCombatManager(EntityMaid maid) {
         this.maid = maid;
         this.cooldowns = new ItemCooldowns();
+    }
+
+    private static boolean sameEyePosition(Entity entity, Vec3 previous) {
+        var eye = entity.getEyePosition();
+        return previous.x == eye.x && previous.y == eye.y && previous.z == eye.z;
+    }
+
+    boolean hasRangedSight(ServerLevel level, Entity target) {
+        if (target.level() != level) return false;
+        int slot = target.getId() & (SIGHT_SLOTS - 1);
+        Obstacle previous = obstacles == null ? null : obstacles[slot];
+        // 仅在两端眼位均未变化时复用已验证过的线段。碰撞上下文仍按当刻的装备、姿态等重新创建。
+        if (previous != null && sameEyePosition(maid, previous.from) && sameEyePosition(target, previous.to)) {
+            var pos = previous.pos;
+            var chunk = level.getChunkSource().getChunkNow(pos.getX() >> 4, pos.getZ() >> 4);
+            if (chunk != null) {
+                var state = chunk.getBlockState(pos);
+                var shape = ClipContext.Block.COLLIDER.get(state, level, pos, CollisionContext.of(maid));
+                // 只对原版完整立方体单例复用交点。台阶、门、活动方块等仍逐次求交。
+                boolean cube = shape == Shapes.block();
+                if (cube && previous.crossesCube) return false;
+                if (level.clipWithInteractionOverride(previous.from, previous.to, pos, shape, state) != null) {
+                    if (cube) obstacles[slot] = new Obstacle(previous.from, previous.to, pos, true);
+                    return false;
+                }
+            }
+        }
+        Vec3 from = maid.getEyePosition();
+        Vec3 to = target.getEyePosition();
+        if (to.distanceTo(from) > 128) return false;
+        var hit = level.clip(new ClipContext(from, to, ClipContext.Block.COLLIDER, ClipContext.Fluid.NONE, maid));
+        if (hit.getType() == HitResult.Type.MISS) {
+            if (previous != null) obstacles[slot] = null;
+            return true;
+        }
+        if (obstacles == null) obstacles = new Obstacle[SIGHT_SLOTS];
+        obstacles[slot] = new Obstacle(from, to, hit.getBlockPos().immutable(), false);
+        return false;
+    }
+
+    public ItemCooldowns cooldowns() {
+        return cooldowns;
     }
 
     void tick() {
@@ -211,26 +279,12 @@ public class MaidCombatManager {
         if (!(maid.getMainHandItem().getItem() instanceof ProjectileWeaponItem weaponItem)) {
             return ItemStack.EMPTY;
         }
-        var handler = maid.getAvailableInv(true);
-        int slot = ItemsUtil.findStackSlot(handler, weaponItem.getAllSupportedProjectiles(/*weaponStack*/));
-        if (slot < 0) {
-            // 不存在时，返回空
-            return ItemStack.EMPTY;
-        } else {
-            // 拿到弹药物品
-            return ItemUtil.getStack(handler, slot);
-        }
+        return WorkInventory.peek(maid, maid.getAvailableInv(true), weaponItem.getAllSupportedProjectiles());
     }
 
     public boolean consumeProjectile(ItemStack ammo, int amount) {
-        // 按这一次装填选中的物品及组件扣除，不能重新请求另一种弹药。
-        try (Transaction tx = Transaction.openOuter()) {
-            if (maid.getAvailableInv(true).extract(ItemVariant.of(ammo), amount, tx) != amount) {
-                return false;
-            }
-            tx.commit();
-            return true;
-        }
+        // 装填和扣除必须验证同一物品及其组件，不能补取另一种弹药。
+        return !WorkInventory.exact(maid, maid.getAvailableInv(true), ammo, amount, null).isEmpty();
     }
 
     void performRangedAttack(LivingEntity target, float distanceFactor) {

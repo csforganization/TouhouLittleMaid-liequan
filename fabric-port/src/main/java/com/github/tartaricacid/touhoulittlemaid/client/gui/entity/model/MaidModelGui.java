@@ -56,7 +56,7 @@ public class MaidModelGui extends AbstractModelGui<EntityMaid, MaidModelInfo> {
                 middleY - 100,
                 centerX + 100,
                 middleY + 200 - yOffset,
-                (int) (45 * renderItemScale),
+                (int) (Math.min(45, centerX + 3) * renderItemScale),
                 0.1F,
                 mouseX,
                 mouseY,

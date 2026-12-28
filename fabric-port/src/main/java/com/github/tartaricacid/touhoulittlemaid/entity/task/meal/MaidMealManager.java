@@ -41,6 +41,8 @@ public class MaidMealManager {
 
     static boolean isTimedFood(ItemStack stack) {
         // 默认餐食依赖持续使用结束时的回调来消费物品、归还暂存的副手。
+        if (MealItems.isBag(stack)) return MealItems.nutrition(stack) != null;
+        if (MealItems.isSpecialDrink(stack)) return true;
         Consumable consumable = stack.get(DataComponents.CONSUMABLE);
         return stack.has(DataComponents.FOOD) && consumable != null && consumable.consumeTicks() > 0;
     }

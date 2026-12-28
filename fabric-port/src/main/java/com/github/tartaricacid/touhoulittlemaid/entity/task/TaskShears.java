@@ -10,13 +10,11 @@ import com.github.tartaricacid.touhoulittlemaid.util.SoundUtil;
 import com.github.tartaricacid.touhoulittlemaid.util.TaskEquipUtil;
 import com.google.common.collect.Lists;
 import com.mojang.datafixers.util.Pair;
-import net.fabricmc.fabric.api.tag.convention.v2.ConventionalItemTags;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.ai.behavior.BehaviorControl;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
-import net.minecraft.world.item.ShearsItem;
 
 import javax.annotation.Nullable;
 import java.util.List;
@@ -46,10 +44,10 @@ public class TaskShears implements IMaidTask {
 
     @Override
     public FunctionCallSwitchResult onFunctionCallSwitch(EntityMaid maid) {
-        if (maid.getMainHandItem()/*.canPerformAction(ItemAbilities.SHEARS_HARVEST)*/.is(ConventionalItemTags.SHEAR_TOOLS) || maid.getMainHandItem().getItem() instanceof ShearsItem) {
+        if (TaskEquipUtil.shears(maid.getMainHandItem()) || TaskEquipUtil.shears(maid.getOffhandItem())) {
             return FunctionCallSwitchResult.NO_CHANGE;
         }
-        if (TaskEquipUtil.tryEquipFromBackpack(maid, item -> item.is(ConventionalItemTags.SHEAR_TOOLS) || item.getItem() instanceof ShearsItem/*item.canPerformAction(ItemAbilities.SHEARS_HARVEST)*/)) {
+        if (TaskEquipUtil.tryEquipFromBackpack(maid, TaskEquipUtil::shears)) {
             return FunctionCallSwitchResult.OK;
         }
         return FunctionCallSwitchResult.MISSING_REQUIRED_ITEM;

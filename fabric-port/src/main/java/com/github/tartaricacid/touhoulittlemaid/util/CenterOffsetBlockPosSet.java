@@ -27,25 +27,21 @@ public class CenterOffsetBlockPosSet {
     }
 
     public void markVis(BlockPos pos) {
-        int tx = pos.getX() - cx + x;
-        int ty = pos.getY() - cy + y;
-        int tz = pos.getZ() - cz + z;
-        int index = 4 * x * y * tz + 2 * y * tx + ty;
+        markVis(pos.getX(), pos.getY(), pos.getZ());
+    }
+
+    public void markVis(int ix, int iy, int iz) {
+        int tx = ix - cx + x;
+        int ty = iy - cy + y;
+        int tz = iz - cz + z;
         if (tx < 0 || ty < 0 || tz < 0 || tx >= x * 2 || ty >= y * 2 || tz >= z * 2) {
             return;
         }
-        bitset.set(index, true);
+        bitset.set(4 * x * y * tz + 2 * y * tx + ty);
     }
 
     public boolean isVis(BlockPos pos) {
-        int tx = pos.getX() - cx + x;
-        int ty = pos.getY() - cy + y;
-        int tz = pos.getZ() - cz + z;
-        if (tx < 0 || ty < 0 || tz < 0 || tx >= x * 2 || ty >= y * 2 || tz >= z * 2) {
-            return true;
-        }
-        int index = 4 * x * y * tz + 2 * y * tx + ty;
-        return bitset.get(index);
+        return isVis(pos.getX(), pos.getY(), pos.getZ());
     }
 
     public boolean isVis(int ix, int iy, int iz) {

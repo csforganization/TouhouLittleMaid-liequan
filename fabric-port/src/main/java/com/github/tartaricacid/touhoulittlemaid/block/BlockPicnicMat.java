@@ -8,6 +8,7 @@ import com.github.tartaricacid.touhoulittlemaid.blockentity.BlockEntityPicnicMat
 import com.github.tartaricacid.touhoulittlemaid.entity.favorability.Type;
 import com.github.tartaricacid.touhoulittlemaid.entity.item.EntitySit;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
+import com.github.tartaricacid.touhoulittlemaid.util.MaidInteraction;
 import com.github.tartaricacid.touhoulittlemaid.init.InitBlocks;
 import com.github.tartaricacid.touhoulittlemaid.init.InitItems;
 import com.github.tartaricacid.touhoulittlemaid.inventory.handler.PicnicBasketItemHandler;
@@ -84,35 +85,29 @@ public class BlockPicnicMat extends Block implements EntityBlock, IBlockExploded
             return;
         }
 
-        // 遍历，寻找是否有空位
-        boolean hasEmptySit = false;
+        // 空位也可能被墙挡住。跳过这一角，继续找另一个可见的座位。
         int sitIndex = -1;
         for (UUID uuid : picnicMat.getSitIds()) {
             sitIndex++;
-            if (uuid.equals(Util.NIL_UUID)) {
-                hasEmptySit = true;
-                break;
+            if (!uuid.equals(Util.NIL_UUID)) {
+                Entity previous = serverLevel.getEntity(uuid);
+                if (previous instanceof EntitySit seat && seat.isAlive() && pos.equals(seat.getAssociatedBlockPos())) continue;
             }
-            Entity oldSitEntity = serverLevel.getEntity(uuid);
-            if (oldSitEntity == null || !oldSitEntity.isAlive()) {
-                hasEmptySit = true;
-                break;
-            }
-        }
-
-        if (hasEmptySit) {
             Vec3 sitPos = this.sitPosition(sitIndex);
             Vec3 corner = Vec3.atLowerCornerWithOffset(pos, sitPos.x, sitPos.y + 0.0625, sitPos.z);
+            if (!MaidInteraction.seatFree(maid, corner)) continue;
             EntitySit newSitEntity = new EntitySit(worldIn, corner, Type.ON_HOME_MEAL.getTypeName(), pos);
-
             double y = sitPos.z < 0 ? -1 : 1;
             double x = sitPos.x < 0 ? -1 : 1;
             float rotOffset = (float) Math.toDegrees(Math.atan2(y, x));
-
             newSitEntity.setYRot(rotOffset + 90);
-            worldIn.addFreshEntity(newSitEntity);
-            picnicMat.setSitId(sitIndex, newSitEntity.getUUID());
-            maid.startRiding(newSitEntity);
+            if (!worldIn.addFreshEntity(newSitEntity)) return;
+            if (maid.startRiding(newSitEntity)) {
+                picnicMat.setSitId(sitIndex, newSitEntity.getUUID());
+            } else {
+                newSitEntity.discard();
+            }
+            return;
         }
     }
 
@@ -138,7 +133,8 @@ public class BlockPicnicMat extends Block implements EntityBlock, IBlockExploded
             return InteractionResult.FAIL;
         }
         BlockPos centerPos = picnicMat.getCenterPos();
-        if (!(worldIn.getBlockEntity(centerPos) instanceof BlockEntityPicnicMat picnicMatCenter)) {
+        var picnicMatCenter = center(worldIn, centerPos);
+        if (picnicMatCenter == null) {
             return InteractionResult.FAIL;
         }
         if (itemStack.get(DataComponents.FOOD) != null) {
@@ -277,6 +273,13 @@ public class BlockPicnicMat extends Block implements EntityBlock, IBlockExploded
         return state.rotate(mirror.getRotation(state.getValue(FACING)));
     }
 
+    @Nullable
+    private static BlockEntityPicnicMat center(Level world, BlockPos pos) {
+        if (world.hasChunkAt(pos) && world.getBlockEntity(pos) instanceof BlockEntityPicnicMat mat
+                && mat.getBlockState().getValue(PART).isCenter() && pos.equals(mat.getCenterPos())) return mat;
+        return null;
+    }
+
     private static void handlePicnicMatRemove(Level world, BlockPos pos) {
         if (!(world instanceof ServerLevel serverLevel)) {
             return;
@@ -286,7 +289,8 @@ public class BlockPicnicMat extends Block implements EntityBlock, IBlockExploded
         }
 
         BlockPos centerPos = picnicMat.getCenterPos();
-        if (world.getBlockEntity(centerPos) instanceof BlockEntityPicnicMat picnicMatCenter) {
+        var picnicMatCenter = center(world, centerPos);
+        if (picnicMatCenter != null) {
             ItemStack stack = InitItems.PICNIC_BASKET.getDefaultInstance();
             stack.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(picnicMatCenter.getHandler().copyToList()));
             popResource(world, centerPos, stack);
@@ -296,16 +300,17 @@ public class BlockPicnicMat extends Block implements EntityBlock, IBlockExploded
                     continue;
                 }
                 Entity entity = serverLevel.getEntity(uuid);
-                if (entity instanceof EntitySit) {
+                if (entity instanceof EntitySit seat && centerPos.equals(seat.getAssociatedBlockPos())) {
                     entity.discard();
                 }
             }
-        }
+        } else return;
 
         for (int i = -2; i < 3; i++) {
             for (int j = -2; j < 3; j++) {
                 BlockPos offset = centerPos.offset(i, 0, j);
-                if (world.getBlockState(offset).is(InitBlocks.PICNIC_MAT)) {
+                if (world.hasChunkAt(offset) && world.getBlockEntity(offset) instanceof BlockEntityPicnicMat part
+                        && centerPos.equals(part.getCenterPos())) {
                     world.setBlockAndUpdate(offset, Blocks.AIR.defaultBlockState());
                 }
             }

@@ -10,6 +10,7 @@ public final class CompatRegistry {
     // public static final String CLOTH_CONFIG = "cloth_config";
     // 为什么Fabric端的id要改（
     public static final String CLOTH_CONFIG = "cloth-config";
+    public static final String JUST_ENOUGH_CHARACTERS = "jecharacters";
     public static final String CARRY_ON = "carryon";
     public static final String SBACKPACK = "sophisticatedbackpacks";
     public static final String IMMERSIVE_MELODIES = "immersive_melodies";

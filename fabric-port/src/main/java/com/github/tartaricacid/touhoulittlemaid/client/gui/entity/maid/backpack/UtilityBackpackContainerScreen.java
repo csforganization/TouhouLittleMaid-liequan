@@ -1,5 +1,10 @@
 package com.github.tartaricacid.touhoulittlemaid.client.gui.entity.maid.backpack;
 
+import com.github.tartaricacid.touhoulittlemaid.admin.AutomationPanel;
+import com.github.tartaricacid.touhoulittlemaid.init.InitItems;
+import net.minecraft.client.gui.components.Tooltip;
+import com.github.tartaricacid.touhoulittlemaid.inventory.container.backpack.CraftingTableBackpackContainer;
+import net.minecraft.client.gui.components.Button;
 import com.github.tartaricacid.touhoulittlemaid.client.gui.entity.maid.AbstractMaidContainerGui;
 import com.github.tartaricacid.touhoulittlemaid.compat.curios.CuriosCompat;
 import com.github.tartaricacid.touhoulittlemaid.entity.backpack.data.TankBackpackData;
@@ -41,6 +46,23 @@ public final class UtilityBackpackContainerScreen<T extends MaidMainContainer> e
     @Override
     protected void initAdditionWidgets() {
         addRenderableWidget(getBaubleButton(menu, leftPos, topPos));
+        if (menu instanceof CraftingTableBackpackContainer || menu instanceof FurnaceBackpackContainer
+                || menu instanceof TankBackpackContainer) {
+            var icon = (menu instanceof TankBackpackContainer ? InitItems.IBUKI_GOURD
+                    : menu instanceof FurnaceBackpackContainer ? InitItems.MINI_HAKKERO : InitItems.ALICE_DOLL).getDefaultInstance();
+            Component title = Component.translatable("panel.touhou_little_maid.auto.button");
+            var button = new Button(leftPos + 221, topPos + 8, 18, 18, title, b -> {
+                if (minecraft.gameMode != null) minecraft.gameMode.handleInventoryButtonClick(menu.containerId, AutomationPanel.BUTTON);
+            }, message -> message.get()) {
+                @Override
+                public void extractContents(GuiGraphicsExtractor graphics, int mouseX, int mouseY, float partialTick) {
+                    if (isHoveredOrFocused()) graphics.fill(getX(), getY(), getRight(), getBottom(), 0x80FFFFFF);
+                    graphics.item(icon, getX() + 1, getY() + 1);
+                }
+            };
+            button.setTooltip(Tooltip.create(title.copy().append(" · ").append(icon.getHoverName())));
+            addRenderableWidget(button);
+        }
         if (CuriosCompat.isLoadedOrEnable()) {
             addRenderableWidget(getCuriosButton(maid, leftPos, topPos));
         }

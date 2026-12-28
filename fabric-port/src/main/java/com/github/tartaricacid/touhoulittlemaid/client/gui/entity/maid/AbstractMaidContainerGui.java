@@ -6,6 +6,7 @@ import com.github.tartaricacid.touhoulittlemaid.api.client.gui.ITooltipButton;
 import com.github.tartaricacid.touhoulittlemaid.api.event.MaidTaskEnableEvent;
 import com.github.tartaricacid.touhoulittlemaid.api.event.client.MaidContainerGuiEvent;
 import com.github.tartaricacid.touhoulittlemaid.api.task.IMaidTask;
+import com.github.tartaricacid.touhoulittlemaid.client.gui.admin.AdminUi;
 import com.github.tartaricacid.touhoulittlemaid.client.gui.entity.detail.AbstractModelDetailsGui;
 import com.github.tartaricacid.touhoulittlemaid.client.gui.entity.model.MaidModelGui;
 import com.github.tartaricacid.touhoulittlemaid.client.gui.sound.MaidSoundPackGui;
@@ -82,6 +83,7 @@ public abstract class AbstractMaidContainerGui<T extends AbstractMaidContainer> 
      */
     private final Map<String, AbstractWidget> eventAddButtons = Maps.newHashMap();
 
+    private AdminUi.Key resume;
     private TouhouStateSwitchButton home;
     private TouhouStateSwitchButton pick;
     private TouhouStateSwitchButton ride;
@@ -145,6 +147,13 @@ public abstract class AbstractMaidContainerGui<T extends AbstractMaidContainer> 
     }
 
     protected void initBaseWidgets() {
+        resume = addRenderableWidget(new AdminUi.Key(leftPos + 8, topPos + 26, 63, 15,
+                Component.translatable("gui.touhou_little_maid.button.resume"), () -> {
+            if (minecraft.gameMode != null && canOpenChildScreen()) {
+                minecraft.gameMode.handleInventoryButtonClick(menu.containerId, AbstractMaidContainer.RESUME_BUTTON);
+            }
+        }).tone(AdminUi.Tone.PRIMARY).tip(Component.translatable("gui.touhou_little_maid.button.resume.desc")));
+        resume.visible = maid.isMaidInSittingPose();
         home = addSettingButton(0, maid.isHomeModeEnable(), MaidConfigPackage.Action.HOME);
         pick = addSettingButton(1, maid.isPickup(), MaidConfigPackage.Action.PICKUP);
         ride = addSettingButton(2, maid.isRideable(), MaidConfigPackage.Action.RIDE);
@@ -249,7 +258,13 @@ public abstract class AbstractMaidContainerGui<T extends AbstractMaidContainer> 
     protected void extractTooltip(GuiGraphicsExtractor graphics, int x, int y) {
         graphics.pose().pushMatrix();
         super.extractTooltip(graphics, x, y);
-        renderTransTooltip(home, graphics, x, y, "gui.touhou_little_maid.button.home");
+        if (home.isHovered() && maid.isMaidInSittingPose()) {
+            graphics.setTooltipForNextFrame(font, List.of(
+                    Component.translatable("gui.touhou_little_maid.button.home.standby").withStyle(ChatFormatting.GOLD),
+                    Component.translatable("gui.touhou_little_maid.button.resume.desc")), Optional.empty(), x, y);
+        } else {
+            renderTransTooltip(home, graphics, x, y, "gui.touhou_little_maid.button.home");
+        }
         renderTransTooltip(pick, graphics, x, y, "gui.touhou_little_maid.button.pickup");
         renderTransTooltip(ride, graphics, x, y, "gui.touhou_little_maid.button.maid_riding_set");
         renderTransTooltip(skin, graphics, x, y, "gui.touhou_little_maid.button.skin");
@@ -665,6 +680,7 @@ public abstract class AbstractMaidContainerGui<T extends AbstractMaidContainer> 
         if (maid == null) {
             return;
         }
+        resume.visible = maid.isMaidInSittingPose();
         home.setStateTriggered(maid.isHomeModeEnable());
         pick.setStateTriggered(maid.isPickup());
         ride.setStateTriggered(maid.isRideable());

@@ -1,23 +1,42 @@
-"""Exercise all four cosmetic toggles on one private client. No writes to a user instance."""
+"""Old enabled settings, original rendering and user resource packs on one isolated client."""
+import json
 import tomllib
 
 from compat_smoke import CLOTH, MENU
 from smoke import client_session, entity_data_for, prepare_entity_chunk, prepare_server, require, server, verify
 
 
-def settings(directory):
-    config = directory / 'config/touhoulittlemaid-liequan-common.toml'
-    options = tomllib.loads(config.read_text())['vanilla']
-    keys = ('ReplaceSlimeModel', 'ReplaceXPTexture', 'ReplaceTotemTexture', 'ReplaceXPBottleTexture')
-    require(set(keys) == options.keys(), f'Unexpected settings: {options}')
-    return ''.join(str(int(options[key])) for key in keys)
+CONFIG = 'config/touhoulittlemaid-liequan-common.toml'
+
+
+def settings(directory, compass):
+    options = tomllib.loads((directory / CONFIG).read_text())
+    require('vanilla' not in options and options['render']['EnableCompassTip'] is compass,
+            'Removed category retained or unrelated render settings changed')
+
+
+def old_client(directory, defaults):
+    config = directory / CONFIG
+    config.parent.mkdir(parents=True)
+    old = defaults.replace('EnableCompassTip = true', 'EnableCompassTip = false')
+    require(defaults != old, 'Missing control setting')
+    config.write_text(old + '\n[vanilla]\nReplaceSlimeModel = true\nReplaceXPTexture = true\n'
+                      'ReplaceTotemTexture = true\nReplaceXPBottleTexture = true\n')
+    root = directory / 'resourcepacks/vanilla-control'
+    items = root / 'assets/minecraft/items'
+    items.mkdir(parents=True)
+    (root / 'pack.mcmeta').write_text(json.dumps({'pack': {'description': 'control', 'min_format': 88, 'max_format': 88}}))
+    for original, control in [('totem_of_undying', 'emerald'), ('experience_bottle', 'gold_ingot')]:
+        (items / (original + '.json')).write_text(json.dumps({
+            'model': {'type': 'minecraft:model', 'model': 'minecraft:item/' + control}}))
 
 
 def run():
     artifact = verify()
     work, port, cp = prepare_server(artifact, 'compat-')
     with server(work, cp, 'cosmetics', port) as game:
-        require(settings(game.cwd) == '1111', 'Wrong server defaults')
+        settings(game.cwd, True)
+        old_client(work / 'vanilla', (game.cwd / CONFIG).read_text())
         game.command('difficulty normal', 'difficulty has been set to Normal')
         game.send('time set noon')
         game.send('forceload add 8 8')
@@ -31,15 +50,15 @@ def run():
             game.command('tp TlmTest 8.5 80 12 180 8', 'Teleported')
             for slot, key in enumerate(('totem_of_undying', 'experience_bottle'), 1):
                 game.command(f'item replace entity TlmTest hotbar.{slot} with minecraft:{key}', 'Replaced')
-            for mask in ('1111', '0000', '1010', '1010', '0101', '1111'):
-                client.expect('TLM_VANILLA mask=' + mask + ' .*', 120)
-                require(settings(client.cwd) == mask and settings(game.cwd) == '1111', 'Config not saved locally')
-            client.expect('TLM_TEST vanilla verified')
-            for name in ('on', 'settings', 'off', 'mixed', 'reloaded', 'inverse', 'reset'):
+            client.expect('TLM_TEST vanilla verified', 120)
+            settings(client.cwd, False)
+            settings(game.cwd, True)
+            for name in ('original', 'settings', 'pack', 'reloaded'):
                 require((client.cwd / 'screenshots' / (name + '.png')).is_file(), name)
             for slot, key in enumerate(('totem_of_undying', 'experience_bottle'), 1):
                 require(entity_data_for(game, 'TlmTest', f'Inventory[{{Slot:{slot}b}}].id') == f'"minecraft:{key}"', key)
-    print('PASS: 4 local toggles, 6 live views, two cube sizes, two orb icons, item models and reload')
+    print('PASS: old toggles removed, compass setting kept, two original cube models and orb icons, '
+          'unmodified components, GUI, hand and ground model overrides and pack removal')
 
 
 if __name__ == '__main__':

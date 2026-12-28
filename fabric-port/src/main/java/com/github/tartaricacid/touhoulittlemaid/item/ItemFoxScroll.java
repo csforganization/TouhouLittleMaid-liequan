@@ -7,8 +7,6 @@ import com.github.tartaricacid.touhoulittlemaid.init.InitTrigger;
 import com.github.tartaricacid.touhoulittlemaid.network.message.FoxScrollPackage;
 import com.github.tartaricacid.touhoulittlemaid.world.data.MaidInfo;
 import com.github.tartaricacid.touhoulittlemaid.world.data.MaidWorldData;
-import com.google.common.collect.Lists;
-import com.google.common.collect.Maps;
 import com.mojang.serialization.Codec;
 import com.mojang.serialization.codecs.RecordCodecBuilder;
 import io.netty.buffer.ByteBuf;
@@ -35,10 +33,14 @@ import javax.annotation.Nullable;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
+import java.util.WeakHashMap;
 import java.util.function.Consumer;
 
 @SuppressWarnings("deprecation")
 public class ItemFoxScroll extends Item {
+    // 红、白卷轴各自记录超大列表的下一批起点。只由服务端主线程访问，不保留离线玩家。
+    private final Map<ServerPlayer, Integer> nextBatch = new WeakHashMap<>();
+
     public ItemFoxScroll(Identifier id) {
         super((new Properties())
                 .setId(ResourceKey.create(Registries.ITEM, id))
@@ -66,7 +68,6 @@ public class ItemFoxScroll extends Item {
             return super.use(level, player, hand);
         }
 
-        Map<String, List<FoxScrollPackage.FoxScrollData>> data = Maps.newHashMap();
         List<MaidInfo> maidInfos = null;
         if (item.getItem() == InitItems.RED_FOX_SCROLL) {
             maidInfos = maidWorldData.getPlayerMaidInfos(player);
@@ -77,11 +78,16 @@ public class ItemFoxScroll extends Item {
         if (maidInfos == null) {
             maidInfos = Collections.emptyList();
         }
-        maidInfos.forEach(info -> {
-            var scrollData = data.computeIfAbsent(info.dimension(), _ -> Lists.newArrayList());
-            scrollData.add(new FoxScrollPackage.FoxScrollData(info.chunkPos(), info.name(), info.timestamp()));
-        });
-        ServerPlayNetworking.send(serverPlayer, new FoxScrollPackage(data));
+        int start = player.isDiscrete() ? nextBatch.getOrDefault(serverPlayer, 0) : 0;
+        if (start >= maidInfos.size()) start = 0;
+        var batch = FoxScrollPackage.batch(level.registryAccess(), maidInfos, start);
+        if (batch.end() < maidInfos.size()) nextBatch.put(serverPlayer, batch.end());
+        else nextBatch.remove(serverPlayer);
+        if (start > 0 || batch.end() < maidInfos.size()) {
+            player.sendSystemMessage(Component.translatable("message.touhou_little_maid.fox_scroll.batch",
+                    start + 1, batch.end(), maidInfos.size()));
+        }
+        ServerPlayNetworking.send(serverPlayer, batch.message());
 
         if (item.getItem() == InitItems.RED_FOX_SCROLL) {
             InitTrigger.MAID_EVENT.trigger(serverPlayer, TriggerType.USE_RED_FOX_SCROLL);

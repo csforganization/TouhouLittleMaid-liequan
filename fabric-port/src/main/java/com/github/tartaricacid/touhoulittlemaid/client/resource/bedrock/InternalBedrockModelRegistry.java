@@ -10,6 +10,7 @@ import com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil;
 import com.google.common.collect.Maps;
 import net.minecraft.client.renderer.entity.state.EntityRenderState;
 import net.minecraft.resources.Identifier;
+import org.jspecify.annotations.Nullable;
 
 import java.io.InputStream;
 import java.util.Map;
@@ -57,8 +58,6 @@ public final class InternalBedrockModelRegistry {
     public static final Identifier BROOM = addEntityModel("broom", BroomModel::new);
 
     public static final Identifier TOMBSTONE = addEntityModel("tombstone");
-    public static final Identifier REIMU_YUKKURI = addEntityModel("reimu_yukkuri");
-    public static final Identifier MARISA_YUKKURI = addEntityModel("marisa_yukkuri");
 
     public static final Identifier BIG_BACKPACK = addEntityModel("backpack/big_backpack");
     public static final Identifier MIDDLE_BACKPACK = addEntityModel("backpack/middle_backpack");
@@ -93,6 +92,13 @@ public final class InternalBedrockModelRegistry {
         Identifier location = IdentifierUtil.modLoc("bedrock/entity/" + name);
         ENTITY_MODELS.put(location, function);
         return location;
+    }
+
+    /** 物品烘焙、图集生成可能早于模型注册或首次资源加载。 */
+    @SuppressWarnings("unchecked")
+    public static <T> @Nullable SimpleBedrockModel<T> getModelIfLoaded(Identifier location) {
+        var manager = InternalBedrockModelManager.INSTANCE;
+        return manager == null ? null : (SimpleBedrockModel<T>) manager.getModel(location);
     }
 
     @SuppressWarnings("unchecked")

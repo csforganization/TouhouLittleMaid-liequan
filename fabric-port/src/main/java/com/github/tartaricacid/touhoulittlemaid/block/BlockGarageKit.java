@@ -6,7 +6,6 @@ import com.github.tartaricacid.touhoulittlemaid.entity.data.ProfileData;
 import com.github.tartaricacid.touhoulittlemaid.init.InitBlocks;
 import com.github.tartaricacid.touhoulittlemaid.init.InitDataComponent;
 import com.github.tartaricacid.touhoulittlemaid.init.InitEntities;
-import com.github.tartaricacid.touhoulittlemaid.item.ItemGarageKit;
 import com.google.common.collect.Lists;
 import com.mojang.serialization.MapCodec;
 import net.fabricmc.api.EnvType;
@@ -112,7 +111,7 @@ public class BlockGarageKit extends HorizontalDirectionalBlock implements Entity
         BlockEntity parameter = params.getOptionalParameter(LootContextParams.BLOCK_ENTITY);
         if (parameter instanceof BlockEntityGarageKit kit) {
             ItemStack stack = new ItemStack(InitBlocks.GARAGE_KIT);
-            stack.set(InitDataComponent.MAID_INFO, CustomData.of(kit.getExtraData()));
+            kit.storeIn(stack);
             drops.add(stack);
         }
         return drops;
@@ -128,20 +127,14 @@ public class BlockGarageKit extends HorizontalDirectionalBlock implements Entity
     @Override
     public void setPlacedBy(Level worldIn, BlockPos pos, BlockState state,
                             @Nullable LivingEntity placer, ItemStack stack) {
-        this.getGarageKit(worldIn, pos).ifPresent(te -> {
-            CustomData data = ItemGarageKit.getMaidData(stack);
-            te.setExtraData(data.copyTag());
-        });
+        this.getGarageKit(worldIn, pos).ifPresent(te -> te.loadFrom(stack));
     }
 
     @Override
     public ItemStack getCloneItemStack(LevelReader level, BlockPos pos, BlockState state,
                                        boolean includeData) {
         ItemStack stack = new ItemStack(InitBlocks.GARAGE_KIT);
-        this.getGarageKit(level, pos).ifPresent(te -> {
-            CustomData data = CustomData.of(te.getExtraData());
-            stack.set(InitDataComponent.MAID_INFO, data);
-        });
+        this.getGarageKit(level, pos).ifPresent(te -> te.storeIn(stack));
         return stack;
     }
 

@@ -28,9 +28,32 @@ def exercise(game):
     step(game, 60)
     auto = query()['after']
     protected = [query('inspect', n)['after'] for n in range(9502, 9507)]
+
+    def change(name, count, love='false'):
+        result = game.command('tlm_test_pasture ' + name, r'TLM_METRIC pasture .*|An unexpected error occurred')
+        require(result[0].startswith(f'TLM_METRIC pasture {name} wheat=') and result[0].endswith(f' love={love}'), result[0])
+        if count is not None:
+            require(f'wheat={count} ' in result[0], result[0])
+
+    change('box', 0)
+    step(game, 1)
+    released = query()['after']
+    require(released['lock'] == '-' and released['hp'] == auto['hp'] and released['wear'] == auto['wear'], released)
+    step(game, 5)
+    change('star', 12)
+    step(game, 4)
+    reacquired = query()['after']
+    require(reacquired['lock'] == uid(9501), reacquired)
     ordered = query('feed_animal')
     step(game, 40)
     extra = query()['after']
+    change('more', 12)
+    step(game, 1)
+    protected_again = query()['after']
+    require(protected_again['lock'] == '-' and protected_again['hp'] == extra['hp'], protected_again)
+    step(game, 160)
+    # Animals protected from attacks may still eat wheat. The probe counts each one in love.
+    change('reset', None, 'true')
     game.command('kill @e[tag=other]', 'Killed')
     step(game, 40)
     below = query('feed_animal')
@@ -65,7 +88,7 @@ def run():
     with server(work, cp, 'herd', port) as game:
         evidence = exercise(game)
     validate(*evidence)
-    print('PASS: automatic selection, explicit livestock, five exclusions and release below threshold')
+    print('PASS automatic and explicit livestock, five exclusions, release in one tick, star supply in four, live herd limit and feeding')
 
 
 if __name__ == '__main__':

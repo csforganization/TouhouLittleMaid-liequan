@@ -13,8 +13,11 @@ RENAMED = {'SyncCapability': 'SyncData', 'GomokuToClient': 'GomokuClient',
            'GomokuToServer': 'GomokuServer', 'SetScrollData': 'SetScroll'}
 # The two Forge messages are specifically for the optional YSM integration.
 YSM = {('C2S', 'YsmMaidModel'), ('S2C', 'SyncYsmMaidData')}
-EXTRA = {('C2S', 'WirelessIOFilterSlot'), ('S2C', 'MaidDebug'), ('S2C', 'PlayMaidSoundAtPos'),
-         ('S2C', 'AdvancedAddEntity'), ('S2C', 'TeleportItemParticle')}
+EXTRA = {('C2S', 'MaidBrowserAction'), ('S2C', 'MaidBrowser'),
+         ('C2S', 'MaidNameFilter'), ('S2C', 'MaidNames'),
+         ('C2S', 'ChefChoice'), ('S2C', 'ChefCatalog'), ('C2S', 'AdminEdit'), ('S2C', 'AdminSettings'),
+         ('C2S', 'WirelessIOFilterSlot'), ('S2C', 'MaidDebug'), ('S2C', 'PlayMaidSoundAtPos'),
+         ('S2C', 'AdvancedAddEntity'), ('S2C', 'TeleportItemParticle'), ('S2C', 'WorkHand')}
 
 
 def forge_rows(source):

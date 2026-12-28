@@ -1,5 +1,6 @@
 package com.github.tartaricacid.touhoulittlemaid.item;
 
+import com.github.tartaricacid.touhoulittlemaid.api.event.MaidAndItemTransformEvent;
 import cn.sh1rocu.touhoulittlemaid.api.extension.IItemEntity;
 import com.github.tartaricacid.touhoulittlemaid.entity.data.ProfileData;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
@@ -7,10 +8,13 @@ import com.github.tartaricacid.touhoulittlemaid.init.InitDataComponent;
 import com.github.tartaricacid.touhoulittlemaid.init.InitItems;
 import com.github.tartaricacid.touhoulittlemaid.inventory.tooltip.ItemMaidTooltip;
 import com.github.tartaricacid.touhoulittlemaid.util.MaidItemStorageHelper;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacyEncounter;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacyRecord;
 import net.minecraft.ChatFormatting;
-import net.minecraft.core.UUIDUtil;
 import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.Identifier;
 import net.minecraft.network.chat.ComponentSerialization;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.server.level.ServerLevel;
@@ -40,6 +44,11 @@ public abstract class AbstractStoreMaidItem extends Item implements IItemEntity 
 
     @Override
     public boolean tlm$onEntityItemUpdate(ItemStack stack, ItemEntity entity) {
+        protectDrop(entity);
+        return IItemEntity.super.tlm$onEntityItemUpdate(stack, entity);
+    }
+
+    static void protectDrop(ItemEntity entity) {
         if (entity.getAge() > -32768) {
             entity.setUnlimitedLifetime();
         }
@@ -56,7 +65,6 @@ public abstract class AbstractStoreMaidItem extends Item implements IItemEntity 
             entity.setDeltaMovement(Vec3.ZERO);
             entity.setPos(position.x, minY, position.z);
         }
-        return IItemEntity.super.tlm$onEntityItemUpdate(stack, entity);
     }
 
     @Override
@@ -66,10 +74,17 @@ public abstract class AbstractStoreMaidItem extends Item implements IItemEntity 
             return Optional.empty();
         }
 
-        CompoundTag tag = maidInfo.copyTag();
-        String modelId = ProfileData.directGetModelId(tag);
-        var customName = tag.read(TAG_CUSTOM_NAME, ComponentSerialization.CODEC).orElse(null);
-        return Optional.of(new ItemMaidTooltip(modelId, customName));
+        CompoundTag tag = LegacyRecord.source(maidInfo);
+        try {
+            String modelId = ProfileData.directGetModelId(tag);
+            if (modelId.length() > 32767 || Identifier.tryParse(modelId) == null
+                    || tag.contains(TAG_CUSTOM_NAME) && !LegacyRecord.bounded(tag.get(TAG_CUSTOM_NAME))) return Optional.empty();
+            var customName = tag.contains(TAG_CUSTOM_NAME)
+                    ? ComponentSerialization.CODEC.parse(NbtOps.INSTANCE, tag.get(TAG_CUSTOM_NAME)).result().orElse(null) : null;
+            return Optional.of(new ItemMaidTooltip(modelId, customName));
+        } catch (RuntimeException | LinkageError | StackOverflowError failure) {
+            return Optional.empty();
+        }
     }
 
     public InteractionResult spawnFromStore(UseOnContext context, Player player, Level worldIn, EntityMaid maid, Runnable runnable) {
@@ -83,8 +98,8 @@ public abstract class AbstractStoreMaidItem extends Item implements IItemEntity 
             return InteractionResult.FAIL;
         }
 
-        CompoundTag maidCompound = compoundData.copyTag();
-        UUID ownerUid = maidCompound.read(MAID_OWNER, UUIDUtil.CODEC).orElse(null);
+        CompoundTag maidCompound = LegacyRecord.source(compoundData);
+        UUID ownerUid = LegacyRecord.uuid(maidCompound, MAID_OWNER);
         if (ownerUid == null || !MaidItemStorageHelper.isStoredMaid(maidCompound)) {
             player.sendSystemMessage(Component.translatable("message.touhou_little_maid.maid.restore_failed"));
             return InteractionResult.FAIL;
@@ -98,17 +113,32 @@ public abstract class AbstractStoreMaidItem extends Item implements IItemEntity 
             return InteractionResult.FAIL;
         }
 
-        MaidItemStorageHelper.loadMaid(stack, maid, maidCompound);
+        if (!LegacyEncounter.ready(level, stack, player)) return InteractionResult.FAIL;
+        var copy = stack.get(InitDataComponent.MAID_INFO).copyTag();
+        if (!MaidItemStorageHelper.tryLoadMaid(stack, maid, copy)) {
+            player.sendSystemMessage(Component.translatable("message.touhou_little_maid.maid.restore_failed"));
+            return InteractionResult.FAIL;
+        }
         maid.snapTo(context.getClickedPos().above(), 0, 0);
         if (!MaidItemStorageHelper.tryAddRestoredMaid(level, maid)) {
             player.sendSystemMessage(Component.translatable("message.touhou_little_maid.maid.restore_failed"));
             return InteractionResult.FAIL;
         }
 
+        notifyReleased(maid, stack);
         maid.spawnExplosionParticle();
         maid.playSound(SoundEvents.PLAYER_SPLASH, 1.0F, worldIn.getRandom().nextFloat() * 0.1F + 0.9F);
 
         runnable.run();
         return InteractionResult.SUCCESS;
+    }
+
+    /** 女仆已入世，载体尚未消耗。外观通知失败也不能让同一份载体再次放出。 */
+    static void notifyReleased(EntityMaid maid, ItemStack carrier) {
+        try {
+            MaidAndItemTransformEvent.AFTER_RELEASE.invoker().accept(maid, carrier);
+        } catch (RuntimeException | LinkageError | StackOverflowError failure) {
+            LegacyEncounter.notificationFailed(maid, failure);
+        }
     }
 }

@@ -21,10 +21,7 @@ public class GeckoLayerMaidBackItem implements GeoLayerRenderer<EntityMaidRender
         if (state.backItem.isEmpty() || state.backpack == null) {
             return;
         }
-        if (data.modelState.locatorGroupSize(GeoLocatorType.BACKPACK) > 0) {
-            data.modelState.visitLocatorGroup(GeoLocatorType.BACKPACK, poseStack,
-                    locator -> renderBackItem(submitNode, locator, state));
-        } else {
+        if (!data.visit(GeoLocatorType.BACKPACK, poseStack, locator -> renderBackItem(submitNode, locator, state))) {
             renderBackItem(submitNode, poseStack, state);
         }
     }

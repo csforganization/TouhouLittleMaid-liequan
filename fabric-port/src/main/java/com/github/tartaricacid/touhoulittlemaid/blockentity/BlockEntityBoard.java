@@ -1,5 +1,6 @@
 package com.github.tartaricacid.touhoulittlemaid.blockentity;
 
+import net.minecraft.world.level.storage.ValueOutput;
 import com.github.tartaricacid.touhoulittlemaid.api.block.IBoardGameEntityBlock;
 import com.github.tartaricacid.touhoulittlemaid.api.game.BoardPosition;
 import com.github.tartaricacid.touhoulittlemaid.config.subconfig.MaidConfig;
@@ -7,6 +8,7 @@ import com.github.tartaricacid.touhoulittlemaid.entity.item.EntitySit;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.init.InitSounds;
 import com.github.tartaricacid.touhoulittlemaid.item.ItemBoardState;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacyRecord;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.HolderLookup;
@@ -30,6 +32,17 @@ public abstract class BlockEntityBoard extends BlockEntityJoy implements IBoardG
     private record Pending(UUID id, UUID player, int playerEntityId, UUID seat, UUID maid, long expires) {}
 
     private @Nullable Pending pending;
+    private final BoardMatch match = new BoardMatch(this);
+
+    public BoardMatch match() {
+        return match;
+    }
+
+    public abstract boolean isPlayerTurn();
+
+    public abstract boolean isGameOver();
+
+    public abstract int getChessCounter();
 
     protected BlockEntityBoard(BlockEntityType<?> type, BlockPos pos, BlockState state) {
         super(type, pos, state);
@@ -50,9 +63,26 @@ public abstract class BlockEntityBoard extends BlockEntityJoy implements IBoardG
     }
 
     @Override
+    protected void saveAdditional(ValueOutput output) {
+        super.saveAdditional(output);
+        match.save(output);
+    }
+
+    @Override
     public void loadAdditional(ValueInput input) {
         super.loadAdditional(input);
         cancelSearch();
+        match.load(input);
+    }
+
+    protected final void recoverBoard(ValueInput input) {
+        var raw = LegacyRecord.source(input);
+        if (raw != null) {
+            holdFields(raw, "ChessData", "ChessCounter", "SelectChessPoint", "LatestChessPoint", "Statue",
+                    "PlayerTurn", "MatchSetup", "MatchWinner", "Checkmate", "MoveNumberLimit", "Repeat",
+                    "ReversibleStart", "ReversibleMoves");
+        }
+        reset();
     }
 
     @Override
@@ -84,6 +114,7 @@ public abstract class BlockEntityBoard extends BlockEntityJoy implements IBoardG
             return InteractionResult.FAIL;
         }
         if (!applyPosition(position)) return InteractionResult.FAIL;
+        match.clear(true);
         finishReset(maid);
         if (!position.playerTurn()) requestMove(player, maid);
         return InteractionResult.SUCCESS_SERVER;
@@ -109,7 +140,7 @@ public abstract class BlockEntityBoard extends BlockEntityJoy implements IBoardG
         if (pending == null || !(level instanceof ServerLevel server)) return false;
         EntityMaid maid = seatedMaid();
         ServerPlayer player = server.getServer().getPlayerList().getPlayer(pending.player);
-        if (server.getGameTime() >= pending.expires || !pending.seat.equals(getSitId())
+        if (!match.canSeatMaid() || server.getGameTime() >= pending.expires || !pending.seat.equals(getSitId())
                 || maid == null || !pending.maid.equals(maid.getUUID())
                 || player == null || player.getId() != pending.playerEntityId || player.level() != server
                 || !player.isAlive() || player.isSpectator() || !getBlockPos().closerToCenterThan(player.position(), 8)
@@ -121,7 +152,7 @@ public abstract class BlockEntityBoard extends BlockEntityJoy implements IBoardG
 
     /** An empty-hand click can restart an interrupted search without replaying the player's move. */
     public InteractionResult requestMove(ServerPlayer player, EntityMaid maid) {
-        if (isThinking()) return InteractionResult.FAIL;
+        if (!match.canSeatMaid() || isThinking()) return InteractionResult.FAIL;
         UUID id = UUID.randomUUID();
         pending = new Pending(id, player.getUUID(), player.getId(), getSitId(), maid.getUUID(), level.getGameTime() + 400);
         ServerPlayNetworking.send(player, searchRequest(id, maid));

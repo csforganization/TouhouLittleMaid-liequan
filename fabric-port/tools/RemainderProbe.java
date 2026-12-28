@@ -28,8 +28,14 @@ public final class RemainderProbe implements DedicatedServerModInitializer {
                 dispatcher.register(Commands.literal("tlm_container_" + stage).requires(s -> s.getEntity() == null).executes(ctx -> {
                     var level = ctx.getSource().getLevel();
                     for (int i = 1; i <= 10; i++) {
-                        if (stage.equals("start")) begin(level, i);
-                        else inspect(level, i, stage);
+                        try {
+                            if (stage.equals("start")) begin(level, i);
+                            else inspect(level, i, stage);
+                        } catch (RuntimeException | LinkageError error) {
+                            error.printStackTrace();
+                            System.out.println("TLM_CONTAINERS failed " + stage + " " + i + " " + error);
+                            return 0;
+                        }
                     }
                     for (var entity : level.getAllEntities()) {
                         if (entity instanceof ItemEntity drop) {
@@ -94,7 +100,10 @@ public final class RemainderProbe implements DedicatedServerModInitializer {
             int n = inv.getAmountAsInt(slot);
             if (n > 0) stock.merge(inv.getResource(slot).getItem().toString(), n, Integer::sum);
         }
-        if (maid.isUsingItem() || !maid.getMainHandItem().is(Items.IRON_SWORD)) throw new IllegalStateException("hand " + i);
+        if (maid.isUsingItem() || !maid.getMainHandItem().is(Items.IRON_SWORD)) {
+            throw new IllegalStateException("hand " + i + " active=" + maid.isUsingItem()
+                    + " ticks=" + maid.tickCount + " main=" + maid.getMainHandItem() + " off=" + maid.getOffhandItem());
+        }
         var off = maid.getOffhandItem();
         System.out.println("TLM_STOCK " + stage + " " + i + " " + off.getItem() + " " + off.getCount() + " "
                 + maid.getHideInv().getAmountAsInt(0) + " " + stock.toString().replace(" ", ""));

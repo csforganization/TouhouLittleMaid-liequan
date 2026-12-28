@@ -1,17 +1,13 @@
 package com.github.tartaricacid.touhoulittlemaid.event;
 
 import com.github.tartaricacid.touhoulittlemaid.config.subconfig.MiscConfig;
-import com.github.tartaricacid.touhoulittlemaid.data.MaidNumAttachment;
 import com.github.tartaricacid.touhoulittlemaid.data.PowerAttachment;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.fabricmc.fabric.api.entity.event.v1.ServerLivingEntityEvents;
 import net.fabricmc.fabric.api.entity.event.v1.ServerPlayerEvents;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.Entity;
-import net.minecraft.world.level.Level;
 import net.minecraft.world.level.gamerules.GameRules;
 
-import static com.github.tartaricacid.touhoulittlemaid.init.InitDataAttachment.MAID_NUM;
 import static com.github.tartaricacid.touhoulittlemaid.init.InitDataAttachment.POWER_NUM;
 
 public class EntityDeathEvent {
@@ -26,24 +22,14 @@ public class EntityDeathEvent {
 
     public static void onPlayerCloned() {
         ServerPlayerEvents.COPY_FROM.register((oldPlayer, newPlayer, alive) -> {
-            // 末地返回由 Fabric 在 AFTER_RESPAWN 复制附件。提前同步会发给仍在末地的客户端。
-            if (alive) {
-                return;
+            // COPY_FROM 时新玩家尚未取回原实体编号。只调整原附件，Fabric 会在
+            // AFTER_RESPAWN 通过 copyOnDeath 一次性转移并同步 P 点和女仆数。
+            if (!alive && !newPlayer.level().getGameRules().get(GameRules.KEEP_INVENTORY)) {
+                PowerAttachment power = oldPlayer.getAttached(POWER_NUM);
+                if (power != null) {
+                    power.min(MiscConfig.PLAYER_DEATH_LOSS_POWER_POINT.get().floatValue());
+                }
             }
-            Level level = newPlayer.level;
-            if (!(level instanceof ServerLevel serverLevel)) {
-                return;
-            }
-
-            boolean isKeep = serverLevel.getGameRules().get(GameRules.KEEP_INVENTORY);
-
-            PowerAttachment power = oldPlayer.getAttachedOrCreate(POWER_NUM, () -> new PowerAttachment(0));
-            MaidNumAttachment maidNum = oldPlayer.getAttachedOrCreate(MAID_NUM, () -> new MaidNumAttachment(0));
-            if (!isKeep) {
-                power.min(MiscConfig.PLAYER_DEATH_LOSS_POWER_POINT.get().floatValue());
-            }
-            newPlayer.setAttached(POWER_NUM, power);
-            newPlayer.setAttached(MAID_NUM, maidNum);
         });
     }
 }

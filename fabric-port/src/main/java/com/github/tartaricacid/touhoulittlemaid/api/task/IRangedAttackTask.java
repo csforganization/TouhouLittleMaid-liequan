@@ -3,13 +3,15 @@ package com.github.tartaricacid.touhoulittlemaid.api.task;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.ai.behavior.BehaviorControl;
 import net.minecraft.world.entity.ai.behavior.BehaviorUtils;
+import net.minecraft.world.entity.ai.behavior.StartAttacking;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.ai.targeting.TargetingConditions;
 import net.neoforged.neoforge.common.ModConfigSpec;
 
-import java.util.List;
 import java.util.Optional;
+import java.util.function.Predicate;
 
 public interface IRangedAttackTask extends IAttackTask {
     /**
@@ -24,9 +26,30 @@ public interface IRangedAttackTask extends IAttackTask {
      * @return 第一个可视对象
      */
     static Optional<? extends LivingEntity> findFirstValidAttackTarget(EntityMaid maid) {
+        return findFirst(maid, target -> maid.canAttack(target) && maid.canSee(target));
+    }
+
+    static BehaviorControl<EntityMaid> startAttacking(Predicate<EntityMaid> equipped) {
+        return StartAttacking.create((level, maid) -> maid.getCombatManager().canSearchRangedTarget() && equipped.test(maid),
+                (level, maid) -> {
+                    var target = findFirstCombatTarget(maid);
+                    if (target.isEmpty()) maid.getCombatManager().retryRangedSearch(level.getGameTime());
+                    else maid.getCombatManager().wakeRangedSearch();
+                    return target;
+                });
+    }
+
+    // 内置远程任务的 canSee 使用原版 forCombat，它已经检查了 canAttack、同盟、隐身、距离和视线。
+    // 自定义远程任务仍可使用上面的通用入口。
+    static Optional<? extends LivingEntity> findFirstCombatTarget(EntityMaid maid) {
+        if (!(maid.getTask() instanceof IRangedAttackTask task)) return Optional.empty();
+        return findFirst(maid, target -> task.canSee(maid, target));
+    }
+
+    private static Optional<? extends LivingEntity> findFirst(EntityMaid maid, Predicate<LivingEntity> valid) {
         // 先检查攻击女仆的对象
         LivingEntity lastAttacker = maid.getLastHurtByMob();
-        if (lastAttacker != null && maid.canAttack(lastAttacker) && maid.canSee(lastAttacker)) {
+        if (lastAttacker != null && valid.test(lastAttacker)) {
             return Optional.of(lastAttacker);
         }
         // 再检查记忆中的可见对象
@@ -35,8 +58,10 @@ public interface IRangedAttackTask extends IAttackTask {
             return Optional.empty();
         }
         // 改回 for 循环，避免 stream 带来的额外开销
-        for (LivingEntity e : memory.get()) {
-            if (maid.canAttack(e) && maid.canSee(e)) {
+        var entities = memory.get();
+        for (int i = 0; i < entities.size(); i++) {
+            var e = entities.get(i);
+            if (e != lastAttacker && valid.test(e)) {
                 return Optional.of(e);
             }
         }
@@ -52,7 +77,11 @@ public interface IRangedAttackTask extends IAttackTask {
      * @return 能够攻击
      */
     static boolean targetConditionsTest(EntityMaid maid, LivingEntity target, ModConfigSpec.IntValue configRange) {
-        TARGET_CONDITIONS.range(configRange.get());
+        return targetConditionsTest(maid, target, configRange.get());
+    }
+
+    static boolean targetConditionsTest(EntityMaid maid, LivingEntity target, int range) {
+        TARGET_CONDITIONS.range(range);
         if (maid.level() instanceof ServerLevel serverLevel) {
             return TARGET_CONDITIONS.test(serverLevel, maid, target);
         }

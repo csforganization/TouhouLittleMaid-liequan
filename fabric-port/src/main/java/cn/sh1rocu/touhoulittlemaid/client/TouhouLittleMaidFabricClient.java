@@ -11,9 +11,11 @@ import com.github.tartaricacid.touhoulittlemaid.api.event.client.MaidPackLoaderE
 import com.github.tartaricacid.touhoulittlemaid.client.animation.special.HardcodedAnimation;
 import com.github.tartaricacid.touhoulittlemaid.client.download.InfoGetManager;
 import com.github.tartaricacid.touhoulittlemaid.client.event.*;
+import com.github.tartaricacid.touhoulittlemaid.client.gui.item.ChefHatScreen;
 import com.github.tartaricacid.touhoulittlemaid.client.init.*;
 import com.github.tartaricacid.touhoulittlemaid.client.input.DismountBroomKey;
 import com.github.tartaricacid.touhoulittlemaid.client.input.STTChatKey;
+import com.github.tartaricacid.touhoulittlemaid.client.renderer.entity.CorrectionTrails;
 import com.github.tartaricacid.touhoulittlemaid.debug.target.DebugClientRenderEvent;
 import com.github.tartaricacid.touhoulittlemaid.event.ClientExtensionsEvent;
 import com.github.tartaricacid.touhoulittlemaid.event.ClientTickEvent;
@@ -40,7 +42,11 @@ public class TouhouLittleMaidFabricClient implements ClientModInitializer {
     @Override
     public void onInitializeClient() {
         ClientRecipeSynchronizedEvent.EVENT.register(ClientRecipeEvent::onRecipeReceived);
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> ClientRecipeEvent.clear());
+        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            ClientRecipeEvent.clear();
+            ChefHatScreen.clear();
+            clearVisualState();
+        });
         TouhouLittleMaidClient.setup();
         NetworkHandler.registerClientReceivers();
         ClientExtensionsEvent.RegisterClientExtensions();
@@ -78,9 +84,13 @@ public class TouhouLittleMaidFabricClient implements ClientModInitializer {
         InitEntitiesRender.onEntityRenderers();
         InitEntitiesRender.onRegisterLayers();
         ClientEntityEvents.ENTITY_LOAD.register(EntityCacheUtil::onChangeDim);
-        ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((client, level) -> DebugClientRenderEvent.clear());
-        ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> DebugClientRenderEvent.clear());
+        ClientLevelEvents.AFTER_CLIENT_LEVEL_CHANGE.register((client, level) -> clearVisualState());
         ClientTickEvents.END_CLIENT_TICK.register(DebugClientRenderEvent::onClientTick);
         ClientTickEvents.START_CLIENT_TICK.register(ClientTickEvent::onClientTick);
+    }
+
+    private static void clearVisualState() {
+        DebugClientRenderEvent.clear();
+        CorrectionTrails.clear();
     }
 }

@@ -5,16 +5,15 @@ import com.github.tartaricacid.touhoulittlemaid.api.task.FunctionCallSwitchResul
 import com.github.tartaricacid.touhoulittlemaid.api.task.IMaidTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.ride.MaidRideFindWaterTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task.MaidFindSitTask;
+import com.github.tartaricacid.touhoulittlemaid.entity.ai.fishing.FishingTypeManager;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.init.InitSounds;
 import com.github.tartaricacid.touhoulittlemaid.util.TaskEquipUtil;
 import com.google.common.collect.Lists;
 import com.mojang.datafixers.util.Pair;
-import net.fabricmc.fabric.api.tag.convention.v2.ConventionalItemTags;
 import net.minecraft.resources.Identifier;
 import net.minecraft.sounds.SoundEvent;
 import net.minecraft.world.entity.ai.behavior.BehaviorControl;
-import net.minecraft.world.item.FishingRodItem;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
 import org.jetbrains.annotations.Nullable;
@@ -54,9 +53,7 @@ public class TaskFishing implements IMaidTask {
 
     @Override
     public List<Pair<String, Predicate<EntityMaid>>> getConditionDescription(EntityMaid maid) {
-        return Collections.singletonList(Pair.of("has_fishing_rod", e -> e.getMainHandItem()/*.canPerformAction(ItemAbilities.FISHING_ROD_CAST)*/
-                .getItem() instanceof FishingRodItem || e.getMainHandItem().is(ConventionalItemTags.FISHING_ROD_TOOLS)
-        ));
+        return Collections.singletonList(Pair.of("has_fishing_rod", e -> FishingTypeManager.isFishingRod(e.getMainHandItem())));
     }
 
     @Override
@@ -66,10 +63,10 @@ public class TaskFishing implements IMaidTask {
 
     @Override
     public FunctionCallSwitchResult onFunctionCallSwitch(EntityMaid maid) {
-        if (maid.getMainHandItem()/*.canPerformAction(ItemAbilities.FISHING_ROD_CAST)*/.is(ConventionalItemTags.FISHING_ROD_TOOLS) || maid.getMainHandItem().getItem() instanceof FishingRodItem) {
+        if (FishingTypeManager.isFishingRod(maid.getMainHandItem())) {
             return FunctionCallSwitchResult.NO_CHANGE;
         }
-        if (TaskEquipUtil.tryEquipFromBackpack(maid, item -> item.is(ConventionalItemTags.FISHING_ROD_TOOLS) || item.getItem() instanceof FishingRodItem /*item.canPerformAction(ItemAbilities.FISHING_ROD_CAST))*/)) {
+        if (TaskEquipUtil.tryEquipFromBackpack(maid, FishingTypeManager::isFishingRod)) {
             return FunctionCallSwitchResult.OK;
         }
         return FunctionCallSwitchResult.MISSING_REQUIRED_ITEM;

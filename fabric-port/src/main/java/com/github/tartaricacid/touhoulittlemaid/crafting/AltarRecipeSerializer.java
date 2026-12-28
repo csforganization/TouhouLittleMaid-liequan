@@ -16,11 +16,13 @@ import java.util.List;
 
 public class AltarRecipeSerializer {
     public static final int MAX_INGREDIENTS = 6;
+    // 网络仍只占一个 float。负数不属于合法的固定费用，也不作为数据包语法开放。
+    private static final float FULL_POWER = -1.0F;
 
     public static final MapCodec<AltarRecipe> CODEC = RecordCodecBuilder.mapCodec(
             instance -> instance.group(
                     Ingredient.CODEC.listOf(1, MAX_INGREDIENTS).fieldOf("ingredients").forGetter(AltarRecipe::getIngredients),
-                    Codec.floatRange(0.0F, Float.MAX_VALUE).fieldOf("power").forGetter(AltarRecipe::getPower),
+                    AltarPower.CODEC.fieldOf("power").forGetter(AltarRecipe::cost),
                     ItemStackTemplate.CODEC.fieldOf("result").forGetter(AltarRecipe::getResult),
                     Identifier.CODEC.fieldOf("entity").forGetter(AltarRecipe::getEntityType),
                     Codec.STRING.optionalFieldOf("lang", StringUtils.EMPTY).forGetter(AltarRecipe::getLangKey)
@@ -35,7 +37,8 @@ public class AltarRecipeSerializer {
             for (int i = 0; i < size; i++) {
                 ingredients.add(Ingredient.CONTENTS_STREAM_CODEC.decode(buf));
             }
-            float power = buf.readFloat();
+            float raw = buf.readFloat();
+            AltarPower power = raw == FULL_POWER ? AltarPower.FULL : AltarPower.fixed(raw);
             ItemStackTemplate result = ItemStackTemplate.STREAM_CODEC.decode(buf);
             Identifier entityType = Identifier.STREAM_CODEC.decode(buf);
             String langKey = buf.readUtf();
@@ -48,7 +51,7 @@ public class AltarRecipeSerializer {
             for (Ingredient ingredient : recipe.getIngredients()) {
                 Ingredient.CONTENTS_STREAM_CODEC.encode(buf, ingredient);
             }
-            buf.writeFloat(recipe.getPower());
+            buf.writeFloat(recipe.cost().full() ? FULL_POWER : recipe.cost().amount());
             ItemStackTemplate.STREAM_CODEC.encode(buf, recipe.getResult());
             Identifier.STREAM_CODEC.encode(buf, recipe.getEntityType());
             buf.writeUtf(recipe.getLangKey());

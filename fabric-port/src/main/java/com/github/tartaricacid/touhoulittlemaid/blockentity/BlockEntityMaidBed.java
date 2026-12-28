@@ -1,6 +1,8 @@
 package com.github.tartaricacid.touhoulittlemaid.blockentity;
 
+import com.github.tartaricacid.touhoulittlemaid.block.BlockMaidBed;
 import com.github.tartaricacid.touhoulittlemaid.init.InitBlocks;
+import com.github.tartaricacid.touhoulittlemaid.migration.LegacyRecord;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.item.DyeColor;
 import net.minecraft.world.level.block.state.BlockState;
@@ -29,7 +31,13 @@ public class BlockEntityMaidBed extends BlockEntityBase {
     @Override
     public void loadAdditional(ValueInput input) {
         super.loadAdditional(input);
-        this.color = input.read(COLOR_TAG, DyeColor.CODEC).orElse(DyeColor.PINK);
+        var value = input.read(COLOR_TAG, DyeColor.CODEC).orElse(null);
+        if (value == null) {
+            var raw = LegacyRecord.source(input);
+            if (raw != null && raw.contains(COLOR_TAG)) holdFields(raw, COLOR_TAG);
+            value = getBlockState().getBlock() instanceof BlockMaidBed bed ? bed.getColor() : DyeColor.PINK;
+        }
+        this.color = value;
     }
 
     public DyeColor getColor() {

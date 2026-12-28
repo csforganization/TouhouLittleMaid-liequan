@@ -19,10 +19,12 @@ public class MaidNearestLivingEntitySensor extends Sensor<EntityMaid> {
     protected void doTick(ServerLevel world, EntityMaid maid) {
         AABB aabb = maid.searchDimension();
         List<LivingEntity> list = world.getEntitiesOfClass(LivingEntity.class, aabb, (entity) -> entity != maid && entity.isAlive());
-        list.sort(Comparator.comparingDouble(maid::distanceToSqr));
+        if (list.size() > 1) list.sort(Comparator.comparingDouble(maid::distanceToSqr));
         Brain<EntityMaid> brain = maid.getBrain();
+        maid.getCombatManager().wakeRangedSearch();
         brain.setMemory(MemoryModuleType.NEAREST_LIVING_ENTITIES, list);
-        brain.setMemory(MemoryModuleType.NEAREST_VISIBLE_LIVING_ENTITIES, new NearestVisibleLivingEntities(world, maid, list));
+        brain.setMemory(MemoryModuleType.NEAREST_VISIBLE_LIVING_ENTITIES, list.isEmpty()
+                ? NearestVisibleLivingEntities.empty() : new NearestVisibleLivingEntities(world, maid, list));
     }
 
     @Override

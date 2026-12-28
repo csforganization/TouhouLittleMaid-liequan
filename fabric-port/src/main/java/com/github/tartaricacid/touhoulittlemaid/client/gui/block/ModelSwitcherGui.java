@@ -141,7 +141,7 @@ public class ModelSwitcherGui extends Screen {
         this.addRenderableWidget(Button.builder(Component.translatable("gui.touhou_little_maid.model_switcher.list.add"), b -> {
             this.infoList.add(new BlockEntityModelSwitcher.ModeInfo(DEFAULT_MODEL_ID, "", Direction.NORTH));
             this.init();
-        }).pos(leftPos + 141, topPos + 139).size(53, 20).build());
+        }).pos(leftPos + 141, topPos + 139).size(53, 20).build()).active = infoList.size() < BlockEntityModelSwitcher.MAX_ROWS;
 
         this.addRenderableWidget(Button.builder(Component.translatable("selectWorld.deleteButton"), b -> {
             if (-1 < selectedIndex && selectedIndex < this.infoList.size()) {
@@ -226,7 +226,7 @@ public class ModelSwitcherGui extends Screen {
 
     private void saveChanges() {
         if (matches(saved)) return;
-        if (BlockEditorAccess.stillValid(switcher, minecraft.player)) {
+        if (BlockEditorAccess.stillValid(switcher, minecraft.player) && BlockEntityModelSwitcher.canSave(infoList)) {
             saved = infoList.stream().map(ModelSwitcherGui::copy).toList();
             ClientPlayNetworking.send(new SaveSwitcherDataPackage(switcher.getBlockPos(), saved));
             lastUpdate = switcher.getInfoList();

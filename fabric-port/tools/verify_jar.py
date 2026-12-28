@@ -110,6 +110,12 @@ def check_utility_backpacks(jar, names):
 
 def check_item_models(jar, names):
     assets = f'assets/{MOD_ID}'
+    retired = ('/VanillaConfig.class', '/PointItemRenderer.class', '/YukkuriRenderer.class',
+               '/reimu_yukkuri.json', '/marisa_yukkuri.json', '/reimu_yukkuri.png', '/marisa_yukkuri.png',
+               '/textures/entity/yukkuri.png', '/textures/book/slime.png', '/entries/overview/vanilla_change.json',
+               '/life_point.png', '/life_point.json', '/point_item.json', '/point_item.png')
+    leftovers = sorted(name for name in names if name.endswith(retired))
+    require(not leftovers, f'Retired vanilla replacements found in JAR: {leftovers}')
     for name in names:
         if name.startswith(f'{assets}/models/') and name.endswith('.json'):
             parent = json.loads(jar.read(name)).get('parent')
@@ -146,7 +152,7 @@ def check_item_models(jar, names):
 def check_gohei_enchantments(jar):
     # Forge 1.20.1 rarity determines both weight and the cost *before* the book discount.
     definitions = {'impeding': (5, 4, 10, 15, 8, 2), 'speedy': (2, 2, 25, 30, 10, 4),
-                   'enders_ender': (1, 1, 20, 50, 0, 8)}
+                   'enders_ender': (1, 1, 20, 50, 0, 8), 'trajectory_correction': (2, 4, 10, 28, 7, 4)}
     tag = json.loads(jar.read('data/minecraft/tags/enchantment/non_treasure.json'))
     require(not tag.get('replace') and {f'{MOD_ID}:{key}' for key in definitions} <= set(tag['values']),
             'Missing gohei enchantments from the non-treasure pool or replacing other entries')
@@ -162,6 +168,33 @@ def check_gohei_enchantments(jar):
                 f'Incorrect gohei enchantment definition: {name}')
 
 
+def check_recall_bell(jar):
+    root = f'assets/{MOD_ID}'
+    key = f'{MOD_ID}:item/recall_bell'
+    item = json.loads(jar.read(f'{root}/items/recall_bell.json'))['model']
+    model = json.loads(jar.read(f'{root}/models/item/recall_bell.json'))
+    sprite = f'{root}/textures/item/recall_bell.png'
+    texture = jar.read(sprite)
+    require(json.loads(jar.read(sprite + '.mcmeta')) == {'animation': {'frametime': 2}},
+            'Invalid recall bell animation timing')
+    require(item == {'type': 'minecraft:model', 'model': key} and model['textures']['layer0'] == key
+            and texture.startswith(b'\x89PNG\r\n\x1a\n') and texture[16:24] == (16).to_bytes(4, 'big') + (16 * 32).to_bytes(4, 'big'),
+            'Invalid recall bell item model or texture')
+    recipe = json.loads(jar.read(f'data/{MOD_ID}/recipe/altar_recipe/recall_bell.json'))
+    expected = ['bell', 'recovery_compass', 'echo_shard', 'ender_eye', 'ghast_tear', 'nether_star']
+    require(recipe['type'] == f'{MOD_ID}:altar_recipe' and recipe['entity'] == 'minecraft:item'
+            and recipe['power'] == 'max' and recipe['result'] == {'id': f'{MOD_ID}:recall_bell'}
+            and sorted(recipe['ingredients']) == sorted('minecraft:' + name for name in expected)
+            and 'fabric:load_conditions' not in recipe, 'Incorrect or conditional recall bell recipe')
+    keys = [f'item.{MOD_ID}.recall_bell', f'panel.{MOD_ID}.result.no_power', f'panel.{MOD_ID}.bell.need_full',
+            f'message.{MOD_ID}.altar.full_power']
+    keys.extend(f'tooltips.{MOD_ID}.recall_bell.{k}' for k in ('choose', 'reach', 'cost'))
+    keys.extend(f'panel.{MOD_ID}.bell.{k}' for k in ('mine', 'single', 'confirm', 'explain', 'empty', 'received', 'expired', 'need_full'))
+    for locale in LOCALES:
+        messages = json.loads(jar.read(f'{root}/lang/{locale}.json'))
+        require(all(messages.get(k, '').strip() for k in keys), f'Incomplete recall bell messages for {locale}')
+
+
 def verify():
     lib = ROOT / 'build/libs'
     base = PROPS['archives_base_name']
@@ -170,6 +203,12 @@ def verify():
     require(jars == [path], f'Expected only {path.name}, found {[p.name for p in jars]}; archive old jars before building')
     with ZipFile(path) as jar:
         names = set(jar.namelist())
+        migration = 'com/github/tartaricacid/touhoulittlemaid/migration/'
+        manifest = jar.read('META-INF/MANIFEST.MF').decode().replace('\r\n ', '')
+        require('Main-Class: ' + migration.replace('/', '.') + 'PrepareWorld' in manifest and
+                all(migration + name + '.class' in names for name in
+                    ('PrepareWorld', 'WorldFiles', 'MigrationIndex', 'LegacyMigration', 'LegacyBackpack', 'LegacyAudit', 'LegacyContainers', 'LegacyRecord')),
+                'Standalone migration command or in-game validator missing')
         require(len(names) == len(jar.namelist()) and jar.testzip() is None, 'Duplicate or corrupt entry')
         require(not any(n.startswith('dev/liequan/smoke/') or n.endswith('/probe.jar') for n in names),
                 'Test probe leaked into distribution')
@@ -179,7 +218,8 @@ def verify():
         require(meta['id'] == FABRIC_ID and meta['version'] == VERSION and meta['environment'] == '*',
                 'Incorrect mod id, version or environment')
         require(meta['depends']['minecraft'] == '~' + PROPS['minecraft_version'] and
-                meta['depends']['fabricloader'] == '>=' + PROPS['loader_version'], 'Wrong runtime constraints')
+                meta['depends']['fabric-api'] == '>=' + PROPS['minimum_fabric_api'] and
+                meta['depends']['fabricloader'] == '>=' + PROPS['minimum_loader_version'], 'Wrong runtime constraints')
         require(meta['name'] == base and FABRIC_ID == base.lower() and FABRIC_ID != MOD_ID and
                 meta.get('breaks', {}).get(MOD_ID) == '*' and MOD_ID not in meta.get('provides', []),
                 'Independent Fabric identity or old-mod exclusion missing')
@@ -191,6 +231,7 @@ def verify():
             name = source.relative_to(generated).as_posix()
             require(name in names and jar.read(name) == source.read_bytes(), f'Stale generated entry: {name}')
         check_language_files(names)
+        check_recall_bell(jar)
         for lang in LOCALES:
             text = json.loads(jar.read(f'assets/{MOD_ID}/lang/{lang}.json'))
             title = {'zh_cn': '车万女仆：洌泉', 'zh_tw': '車萬女僕：洌泉'}.get(lang, meta['name'])

@@ -7,7 +7,6 @@ import com.google.common.collect.ImmutableMap;
 import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.entity.ai.Brain;
 import net.minecraft.world.entity.ai.behavior.Behavior;
-import net.minecraft.world.entity.ai.behavior.BehaviorUtils;
 import net.minecraft.world.entity.ai.memory.MemoryModuleType;
 import net.minecraft.world.entity.schedule.Activity;
 
@@ -21,21 +20,22 @@ public class MaidUpdateActivityFromSchedule extends Behavior<EntityMaid> {
     }
 
     @Override
+    protected boolean checkExtraStartConditions(ServerLevel level, EntityMaid maid) {
+        return level.getGameTime() - maid.getBrain().lastScheduleUpdate > 20L;
+    }
+
+    @Override
     protected void start(ServerLevel level, EntityMaid maid, long gameTime) {
         Brain<EntityMaid> brain = maid.getBrain();
-        long dayTime = level.getGameTime();
 
         // 让女仆在切换日程表时能够改变自己的活动范围
-        if (gameTime - brain.lastScheduleUpdate > 20L) {
-            Activity activity = maid.getScheduleDetail();
-            if (this.cacheActivity == null) {
-                this.cacheActivity = activity;
-            }
-            if (!this.cacheActivity.equals(activity) && maid.isHomeModeEnable() && maid.canBrainMoving()) {
-                this.cacheActivity = activity;
-                maid.getSchedulePos().restrictTo(maid);
-                BehaviorUtils.setWalkAndLookTargetMemories(maid, maid.getHomePosition(), 0.7f, 3);
-            }
+        Activity activity = maid.getScheduleDetail();
+        if (this.cacheActivity == null) {
+            this.cacheActivity = activity;
+        } else if (!this.cacheActivity.equals(activity) && maid.isHomeModeEnable() && maid.canBrainMoving()) {
+            this.cacheActivity = activity;
+            maid.getSchedulePos().restrictTo(maid);
+            maid.getSchedulePos().walkHome(maid);
         }
 
         // 切换日程表，分骑乘和非骑乘两种情况

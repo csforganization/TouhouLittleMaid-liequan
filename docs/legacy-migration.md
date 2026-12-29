@@ -17,7 +17,7 @@
 2. 备份整个服务器目录和使用的外部数据。至少包括 `server.properties` 中 `level-name` 指向的**整份**世界、原 JAR 和启动脚本、`mods`、`config`、权限和玩家名单、模型包、语音、外部数据库及其配置。保留所有维度、`players`、`data`、`datapacks`、`serverconfig`、`maid_backups` 和区域旁的 `.mcc`。只复制主世界的 `region` 会遗漏女仆和墓碑。
 3. 在新的专服目录准备同一套 Minecraft、Loader 和联动模组。用同一份洌泉 JAR 替换原女仆 JAR。两个女仆模组互斥。检查依赖旧模组 ID 的扩展，有需要就换成兼容版本。保留所有提供物品、组件、方块、任务、流体和维度的模组。不要同时升级 Minecraft、删减模组或更换认证方式。
 4. 保持 `online-mode`、代理 UUID 转发和玩家身份体系一致。隔离服使用空闲端口、`server-ip=127.0.0.1`、独立的目录和数据库，禁用公网代理、自动开服面板回拉、外部消息和跨服写入。全量工具要求目标世界目录事先不存在。不要让原服和隔离服共享存档、软链接或可写外部数据。
-5. 按[安装与升级](../README.md#安装与升级)核对新旧配置。新配置使用 `touhoulittlemaid-liequan`，旧配置和密钥不会自动导入。世界中若有 `serverconfig/touhou_little_maid-server.toml`，还需与 `serverconfig/touhoulittlemaid-liequan-server.toml` 对照。**在开放登录前**核对全服 P 点上限，避免合法余额因目标上限过低被截断。
+5. 按[安装与升级](installation.md#配置迁移表)核对新旧配置。新配置使用 `touhoulittlemaid-liequan`，旧配置和密钥不会自动导入。世界中若有 `serverconfig/touhou_little_maid-server.toml`，还需与 `serverconfig/touhoulittlemaid-liequan-server.toml` 对照。**在开放登录前**核对全服 P 点上限，避免合法余额因目标上限过低被截断。
 
 ## 二、默认按需迁移
 

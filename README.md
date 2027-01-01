@@ -2,7 +2,7 @@
 
 # 车万女仆：洌泉
 
-[![正式版 1.7.12](docs/images/badges/release.svg)](https://github.com/csforganization/TouhouLittleMaid-liequan/releases/latest) [![Minecraft 26.2](docs/images/badges/minecraft.svg)](#安装与升级) [![Fabric Loader 0.19.3 及以上](docs/images/badges/fabric.svg)](https://fabricmc.net/use/installer/) [![Java 25 及以上](docs/images/badges/java.svg)](docs/installation.md) [![代码许可 MIT](docs/images/badges/code.svg)](fabric-port/LICENSE-MIT) [![资源许可 CC BY-NC-SA 4.0](docs/images/badges/assets.svg)](fabric-port/LICENSE-CC)
+[![正式版 1.8.0](docs/images/badges/release.svg)](https://github.com/csforganization/TouhouLittleMaid-liequan/releases/latest) [![Minecraft 26.2](docs/images/badges/minecraft.svg)](#安装与升级) [![Fabric Loader 0.19.3 及以上](docs/images/badges/fabric.svg)](https://fabricmc.net/use/installer/) [![Java 25 及以上](docs/images/badges/java.svg)](docs/installation.md) [![代码许可 MIT](docs/images/badges/code.svg)](fabric-port/LICENSE-MIT) [![资源许可 CC BY-NC-SA 4.0](docs/images/badges/assets.svg)](fabric-port/LICENSE-CC)
 
 **用一个蛋糕，邀请一位女仆住进你的世界。** 出门时，她能带上御币陪你打怪。回到家，给她几粒种子和一片耕地，她就能播种、收获、补种。装上森罗物语后，你还能给她安排菜单。等汤煮开的工夫，她可以先把另一道菜炒好。
 
@@ -13,6 +13,8 @@
 | ![女仆在农夫乐事的沃土上照料两种蘑菇](docs/images/farm.jpg) | ![女仆拿着桶在酒馆龙头旁接水](docs/images/tap.jpg) | ![女仆跳起踩压果盆里的水果](docs/images/tavern.jpg) |
 
 ## 安装与升级
+
+[正式版 1.8.0](https://github.com/csforganization/TouhouLittleMaid-liequan/releases/tag/v1.8.0%2Bmc26.2) 修复了雪原跟随和雪球自撞，新增存量经验修补、工作与游戏奖励。升级时请**保留 Clumps 本体，移除旧独立补丁 `liequan_maid_clumps` 1.0.x**。详见[升级说明](docs/installation.md#从洌泉-1712-升级到-180)和[版本记录](CHANGELOG.md)。
 
 需要 **Minecraft Java 版 26.2** 和 **Java 25**。支持简体中文、繁体中文、日语和英语。单人游戏只装在自己的实例里。多人游戏请服主和每位玩家都按以下步骤安装。
 
@@ -37,6 +39,7 @@
 - **[做饭、泡茶和酿酒](docs/cooking.md)**　选「烹饪」，在「菜谱与厨帽」看还缺什么。不戴帽子会自动选菜，戴上红魔馆的厨帽就能指定菜谱和厨具。
 - **[补充液体](docs/cooking.md#储罐自动存取)**　给她储罐背包、伊吹瓢和空铁桶，打开「储罐自动存取」。做饭缺水时，她会拿桶从罐里接。
 - **[一起战斗](docs/admin.md#女仆御币)**　把御币放在女仆主手，选择「弹幕攻击」。玩家自己也能右键发射，准星下方和物品图标会显示冷却。
+- **[积攒好感和修补装备](docs/admin.md#存量经验修补和活动奖励)**　从 1.8.0 起，女仆收割、翻炒、落子或击球时有机会增加好感度，在身边掉出 P 点。每位女仆两次判定默认至少间隔 60 秒，停手等待时不会触发。默认每 20 秒，她还会从双手、护甲和饰品中随机挑一件带经验修补的受损装备，花自己的经验修补 2～4 点耐久。
 
 **找不到女仆了？** [归影铃](docs/altar.md#归影铃)可以把有完整档案的自家女仆召回成手里的照片，即使她所在的区块还没加载。制铃和使用各需一次满额 P 点。正常死亡后，也可以从墓碑取回胶片，在[神龛或祭坛复活](docs/altar.md#召唤与复活)。
 
@@ -49,6 +52,8 @@
 [方庭球韵：洌泉](https://github.com/csforganization/rhythm-of-the-racket-liequan)（`ballsports-liequan`）的客户端和专服使用[同一份球韵 JAR](https://github.com/csforganization/rhythm-of-the-racket-liequan/releases/latest)。请移走旧 ID 为 `ballsports` 的球韵包，避免重复安装。
 
 打乒乓球或羽毛球时，先让女仆拿上对应的球拍，选择「方庭球韵」任务，在同名选项卡里调难度，再到记分牌旁绑定。想下棋或打牌，把女仆带到桌边，在对应的棋盘或牌桌安排座位。
+
+游戏奖励需要双方都支持。女仆 1.8.0 已与方庭球韵 1.1.0-beta.3 和 beta.4 联测，发球、击球和落子与本体工作、游戏共用奖励间隔。旧版联动和象棋超时的区别见[升级说明](docs/installation.md#从洌泉-1712-升级到-180)。
 
 **找不到羽毛球选项？** 新年乐事的羽球拍用「游戏」任务，方庭球韵的羽毛球拍用「方庭球韵」任务。
 
@@ -66,7 +71,7 @@
 
 ## 服主指南
 
-OP 输入 `/tlm admin`，或在女仆背包右侧打开「全局设置」→「洌泉管理 · OP 设置」。装有 Cloth Config 时可按页签搜索和复核修改，未安装时可用原版对话框。
+OP 输入 `/tlm admin`，装有 Cloth Config 时也可在女仆背包右侧打开「全局设置」→「洌泉管理 · OP 设置」。在「玩法设置」调整[存量修补、工作和游戏奖励](docs/admin.md#存量经验修补和活动奖励)，在「全局规则」调整工作范围、女仆数量上限等。普通玩家可修改本机的声音、气泡和渲染偏好。
 
 - [御币、附魔和女仆管理](docs/admin.md) · [YSM 外观撤回与复活](docs/admin.md#ysm-外观管理)
 - [满 P 祭坛配方](docs/altar.md#满-p-祭坛配方) · [全服 P 点上限](docs/altar.md#调整全服上限) · [工作频率和服务器开销](docs/admin.md#服务器上的计算频率)

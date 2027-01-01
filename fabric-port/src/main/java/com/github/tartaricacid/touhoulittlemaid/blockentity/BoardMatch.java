@@ -1,6 +1,7 @@
 package com.github.tartaricacid.touhoulittlemaid.blockentity;
 
 import com.github.tartaricacid.touhoulittlemaid.admin.MaidPanel;
+import com.github.tartaricacid.touhoulittlemaid.api.MaidActivityRewards;
 import com.github.tartaricacid.touhoulittlemaid.api.game.chess.Position;
 import com.github.tartaricacid.touhoulittlemaid.api.game.gomoku.Point;
 import com.github.tartaricacid.touhoulittlemaid.config.ServerConfig.Match;
@@ -237,6 +238,10 @@ public final class BoardMatch {
 
     public void moved(ServerPlayer player, EntityMaid maid, LivingEntity mover, boolean won, boolean ended) {
         var level = player.level();
+        // 三种棋都已验证请求和着法。残局与读档续局也可以正常落子，但没有完整对局的胜负奖励资格。
+        if (maid != null && mover == maid && canSeatMaid() && board.seatedMaid() == maid) {
+            MaidActivityRewards.onPlay(maid);
+        }
         if (!validate(level) || (maid == null) != human || second == null) return;
         expires = level.getGameTime() + 12000;
         if (!ended) {

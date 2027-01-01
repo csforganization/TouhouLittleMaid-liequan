@@ -59,6 +59,7 @@ public class FavorabilityManager {
     private static final double LEVEL_3_SWEEP_RANGE = 4;
 
     private static final String TAG_NAME = "FavorabilityManagerCounter";
+    private static final String ACTIVITY_REWARD = "ActivityReward";
 
     private final Map<String, Time> counter;
     private final EntityMaid maid;
@@ -105,6 +106,12 @@ public class FavorabilityManager {
 
     private void addCooldown(String type, int tickCount) {
         this.counter.put(type, new Time(tickCount));
+    }
+
+    public boolean beginActivityCooldown(int ticks) {
+        if (!canAdd(ACTIVITY_REWARD)) return false;
+        addCooldown(ACTIVITY_REWARD, ticks);
+        return true;
     }
 
     public boolean canAdd(String type) {

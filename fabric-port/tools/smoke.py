@@ -369,7 +369,7 @@ def launch_client(work, artifact, port, name, scenario, extras, probe):
     info, libs = client_runtime()
     cp = [*fabric('client'), *libs]
     if not (work / 'probe.jar').exists():
-        build_probe(work, [*cp, *extras], api, artifact, probe)
+        build_probe(work, [*cp, *extras], directory / 'mods' / api.name, artifact, probe)
     shutil.copyfile(work / 'probe.jar', directory / 'mods/probe.jar')
     with ZipFile(GAME / 'minecraft-client.jar') as jar:
         version = json.loads(jar.read('version.json'))['world_version']

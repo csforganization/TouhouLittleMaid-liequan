@@ -3,6 +3,7 @@ package com.github.tartaricacid.touhoulittlemaid.entity.passive;
 import com.github.tartaricacid.touhoulittlemaid.entity.data.AnimationData;
 import com.github.tartaricacid.touhoulittlemaid.entity.data.TaskData;
 import com.github.tartaricacid.touhoulittlemaid.entity.task.TaskCooking;
+import com.github.tartaricacid.touhoulittlemaid.network.message.MaidAnimationPackage;
 import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.Items;
@@ -50,6 +51,16 @@ public class MaidAnimationManager {
 
     MaidAnimationManager(EntityMaid maid) {
         this.maid = maid;
+    }
+
+    void tickClient() {
+        // 镜头外和没有捡雪球动作的模型也要清理标记。起步后不再等动作播完。
+        if (animationId == MaidAnimationPackage.PICK_UP_SNOWBALL
+                && (maid.walkAnimation.speed() > 0.05F || System.currentTimeMillis() - animationRecordTime > 1750)) {
+            animationId = MaidAnimationPackage.NONE;
+            animationRecordTime = -1L;
+            shouldReset = false;
+        }
     }
 
     public boolean isBegging() {

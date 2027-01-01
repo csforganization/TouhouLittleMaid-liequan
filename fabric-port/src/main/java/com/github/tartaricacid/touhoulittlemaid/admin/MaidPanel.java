@@ -53,7 +53,7 @@ public final class MaidPanel {
                                     || button >= page.actions.size()) return 0;
                             PAGES.remove(player);
                             if (page.expires < player.level().getGameTime()
-                                    || (page.admin && !Commands.hasPermission(Commands.LEVEL_GAMEMASTERS).test(source))) {
+                                    || (page.admin && !AdminPanel.allowed(player))) {
                                 player.sendSystemMessage(text("expired"));
                                 return 0;
                             }

@@ -9,6 +9,14 @@ from storage_transfer import GUEST, HOST, count, items
 from wireless_smoke import advance
 
 APPLE = 'minecraft:apple[minecraft:custom_data={picnic:42}]'
+NAMED = (BASKET + '[minecraft:custom_name="LQ_Picnic_Name",minecraft:custom_data={LQPicnicTest:207},'
+         'minecraft:lore=["Lunch"],minecraft:custom_model_data={strings:["lunch_model"]},'
+         'minecraft:item_name="Lunch basket",minecraft:item_model="minecraft:chest",'
+         'minecraft:container=[{slot:6,item:{id:"minecraft:carrot",count:3}}]]')
+SHARD = 'minecraft:amethyst_shard[minecraft:custom_name="Former food",minecraft:custom_data={legacy:207}]'
+LEGACY = (BASKET + '[minecraft:container=[{slot:1,item:{id:"minecraft:amethyst_shard",count:6,'
+          'components:{"minecraft:custom_name":"Former food","minecraft:custom_data":{legacy:207}}}},'
+          '{slot:7,item:{id:"minecraft:baked_potato",count:7}}]]')
 SPARSE = {0: ('bread', 2), 4: ('bread', 5), 8: ('apple', 3)}
 DROPS = '@e[type=minecraft:item]'
 OPEN = ('USE BASKET', 'SCREEN BASKET 45')
@@ -26,7 +34,10 @@ def check_menu(owner, expected, *extra):
 def basket(game):
     items(game, HOST, BASKET, 1)
     stack = entity_data_for(game, HOST, 'SelectedItem')
-    require(BASKET in stack and 'picnic: 42' in stack, 'Missing original apple tag: ' + stack)
+    require(all(value in stack for value in (BASKET, 'LQ_Picnic_Name', 'LQPicnicTest: 207', '"Lunch"',
+                                             'lunch_model', 'Lunch basket', 'minecraft:chest')),
+            'Lost basket identification or appearance: ' + stack)
+    require('minecraft:apple' not in stack or 'picnic: 42' in stack, 'Missing original apple tag: ' + stack)
     print('BASKET', stack)
     return stack
 
@@ -52,9 +63,6 @@ def empty(game, player):
 
 
 def pack(game, owner):
-    game.command(f'clear {HOST} touhou_little_maid:smart_slab_init', 'Removed|No items were found')
-    empty(game, HOST)
-    place(game, 'hotbar.0', BASKET)
     for i, stack in enumerate(('minecraft:bread 2', 'minecraft:bread 5', APPLE + ' 3')):
         place(game, f'inventory.{i}', stack)
     actions(owner, 'SELECT 0', *OPEN)
@@ -87,6 +95,62 @@ def collect(game, owner, dropped, expected):
     actions(owner, *OPEN)
     check_menu(owner, expected, 'SHOT BASKET_RETURN' if expected == SPARSE else 'SLOT 36 1')
     require(basket(game) == dropped, 'Menu changed contents')
+
+
+def legacy_food(game, owner):
+    # A mod upgrade can remove FOOD from an existing stack. Both halves must remain retrievable.
+    game.command(f'clear {HOST} touhou_little_maid:smart_slab_init', 'Removed|No items were found')
+    empty(game, HOST)
+    place(game, 'hotbar.0', LEGACY)
+    actions(owner, 'SELECT 0', *OPEN, 'SLOT 1 6 amethyst_shard', 'SLOT 7 7 baked_potato',
+            'INPUT PICKUP 1 1', 'INPUT PICKUP 9', 'SLOT 9 3 amethyst_shard', 'SLOT 1 3 amethyst_shard',
+            'INPUT PICKUP 7 1', 'INPUT PICKUP 10', 'SLOT 10 4 baked_potato', 'SLOT 7 3 baked_potato', *CLOSE)
+    left = entity_data_for(game, HOST, 'SelectedItem')
+    print('AFTER SPLIT', left)
+    items(game, HOST, SHARD, 3)
+    items(game, HOST, 'minecraft:baked_potato', 4)
+    require('Former food' in left and 'legacy: 207' in left and 'slot: 1' in left and 'slot: 7' in left
+            and left.count('count: 3,') == 2, 'Lost split remainder: ' + left)
+    actions(owner, *OPEN, 'SLOT 1 3 amethyst_shard', 'SLOT 7 3 baked_potato',
+            'INPUT QUICK_MOVE 9', 'SLOT 9 3 amethyst_shard', 'SLOT 1 3 amethyst_shard',
+            'INPUT PICKUP 9', 'INPUT PICKUP 2', 'INPUT PICKUP 9', 'SLOT 2 0', 'SLOT 9 3 amethyst_shard',
+            'INPUT QUICK_MOVE 10', 'SLOT 10 0', 'SLOT 7 7 baked_potato', *CLOSE)
+    # Only two of the old stack can fit. Shift-click once more with no room left.
+    place(game, 'inventory.0', SHARD + ' 62')
+    game.command(f'give {HOST} minecraft:cobblestone {34 * 64}', 'Gave')
+    actions(owner, *OPEN, 'INPUT QUICK_MOVE 1', 'SLOT 9 64 amethyst_shard', 'SLOT 1 1 amethyst_shard',
+            'INPUT QUICK_MOVE 1', 'SLOT 1 1 amethyst_shard', *CLOSE)
+    items(game, HOST, SHARD, 64)
+    game.command(f'clear {HOST} minecraft:cobblestone', 'Removed')
+    actions(owner, *OPEN, 'SLOT 1 1 amethyst_shard', 'INPUT QUICK_MOVE 1', 'SLOT 1 0', *CLOSE)
+    items(game, HOST, SHARD, 65)
+    left = entity_data_for(game, HOST, 'SelectedItem')
+    require('amethyst_shard' not in left and 'slot: 7' in left and 'count: 7,' in left, left)
+    game.command(f'clear {HOST}', 'Removed')
+    print('PASS: old non-food split 3+3, food split 3+4, refused new non-food, partial and full Shift transfer')
+
+
+def named_basket(game, owner):
+    empty(game, HOST)
+    place(game, 'hotbar.0', NAMED)
+    actions(owner, 'SELECT 0')
+    original = basket(game)
+    carrots = {6: ('carrot', 3)}
+    actions(owner, 'MAT PLACE', 'CLOSED')
+    require(mat(game, owner) == carrots, 'Expected three carrots at 6')
+    returned = remove(game, owner, 'CENTER SURVIVAL')
+    require(returned == original, 'Named basket did not survive center break')
+    collect(game, owner, returned, carrots)
+    actions(owner, 'MAT PLACE', 'CLOSED')
+    require(mat(game, owner) == carrots, 'Reopened basket changed')
+    actions(owner, 'CROUCH true', 'MAT TAKE', 'CROUCH false', 'CLOSED')
+    require(mat(game, owner) == {}, 'The last stack was not taken')
+    items(game, HOST, 'minecraft:carrot', 3)
+    game.command(f'clear {HOST} minecraft:carrot', 'Removed')
+    returned = remove(game, owner, 'CORNER SURVIVAL')
+    require('slot: ' not in returned and 'minecraft:carrot' not in returned, 'Removed carrots reappeared')
+    collect(game, owner, returned, {})
+    print('PASS: named basket, survival center and corner, slot 6 emptied and no duplicated carrots')
 
 
 def shared(game, owner, guest):
@@ -164,6 +228,8 @@ def run():
             game.command(f'tp {MAID} 8.5 80 13.5', 'Teleported')
             with join(game) as owner:
                 game.command(f'tp {HOST} 8.5 80 11.5 180 30', 'Teleported')
+                legacy_food(game, owner)
+                named_basket(game, owner)
                 before = pack(game, owner)
                 game.command('setblock 6 80 6 minecraft:stone', 'Changed the block')
                 actions(owner, 'MAT PLACE', 'CLOSED')

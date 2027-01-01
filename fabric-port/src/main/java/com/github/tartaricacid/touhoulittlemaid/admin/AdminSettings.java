@@ -1,7 +1,12 @@
 package com.github.tartaricacid.touhoulittlemaid.admin;
 
+import com.github.tartaricacid.touhoulittlemaid.config.CommonConfig;
 import com.github.tartaricacid.touhoulittlemaid.config.ServerConfig;
+import com.github.tartaricacid.touhoulittlemaid.config.subconfig.AIConfig;
+import com.github.tartaricacid.touhoulittlemaid.config.subconfig.ChairConfig;
+import com.github.tartaricacid.touhoulittlemaid.config.subconfig.MaidConfig;
 import com.github.tartaricacid.touhoulittlemaid.config.subconfig.MaidGoheiConfig;
+import com.github.tartaricacid.touhoulittlemaid.config.subconfig.MiscConfig;
 import com.github.tartaricacid.touhoulittlemaid.entity.task.TaskManager;
 import com.github.tartaricacid.touhoulittlemaid.item.bauble.BaubleManager;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -26,12 +31,25 @@ public final class AdminSettings {
             this(group, key, text(key), config);
         }
 
+        private static Field global(String key, ModConfigSpec.ConfigValue<?> config) {
+            return new Field("global", key, Component.translatable("config.touhou_little_maid." + key), config);
+        }
+
+        public Component hint() {
+            return group.equals("global") ? Component.translatable("config.touhou_little_maid." + key + ".tooltip")
+                    : text(key + "_hint");
+        }
+
         public boolean toggle() {
             return config instanceof ModConfigSpec.BooleanValue || restriction();
         }
 
         public boolean integer() {
             return config instanceof ModConfigSpec.IntValue;
+        }
+
+        public boolean activityPower() {
+            return config == ServerConfig.ACTIVITY_POWER_MIN || config == ServerConfig.ACTIVITY_POWER_MAX;
         }
 
         public double min() {
@@ -60,6 +78,7 @@ public final class AdminSettings {
 
         public boolean valid(double value) {
             return Double.isFinite(value) && value >= min() && value <= max()
+                    && (!activityPower() || value == Math.round(value * 100) / 100.0)
                     && (!formula() || value == -1 || value >= 0)
                     && (!(toggle() || integer()) || value == Math.rint(value));
         }
@@ -106,6 +125,53 @@ public final class AdminSettings {
         fields.add(new Field("rules", "tank_interval", ServerConfig.TANK_INTERVAL));
         fields.add(new Field("rules", "furnace_interval", ServerConfig.FURNACE_INTERVAL));
         fields.add(new Field("rules", "lunch_bag", ServerConfig.ALLOW_LUNCH_BAG));
+        fields.add(new Field("rules", "mend_with_stored_xp", ServerConfig.MEND_WITH_STORED_XP));
+        fields.add(new Field("rules", "mend_interval", ServerConfig.MEND_INTERVAL));
+        fields.add(new Field("rules", "mend_min", ServerConfig.MEND_MIN));
+        fields.add(new Field("rules", "mend_max", ServerConfig.MEND_MAX));
+        fields.add(new Field("rules", "activity_work", ServerConfig.ACTIVITY_WORK_ENABLED));
+        fields.add(new Field("rules", "activity_play", ServerConfig.ACTIVITY_PLAY_ENABLED));
+        fields.add(new Field("rules", "activity_interval", ServerConfig.ACTIVITY_INTERVAL));
+        fields.add(new Field("rules", "activity_power_chance", ServerConfig.ACTIVITY_POWER_CHANCE));
+        fields.add(new Field("rules", "activity_power_min", ServerConfig.ACTIVITY_POWER_MIN));
+        fields.add(new Field("rules", "activity_power_max", ServerConfig.ACTIVITY_POWER_MAX));
+        fields.add(new Field("rules", "activity_favor_chance", ServerConfig.ACTIVITY_FAVOR_CHANCE));
+        fields.add(new Field("rules", "activity_favor_min", ServerConfig.ACTIVITY_FAVOR_MIN));
+        fields.add(new Field("rules", "activity_favor_max", ServerConfig.ACTIVITY_FAVOR_MAX));
+        // COMMON 文件中实际由服务端执行的规则。只同步明确列出的数字与开关，不传送文本、代理或站点信息。
+        fields.add(Field.global("maid.maid_work_range", MaidConfig.MAID_WORK_RANGE));
+        fields.add(Field.global("maid.maid_idle_range", MaidConfig.MAID_IDLE_RANGE));
+        fields.add(Field.global("maid.maid_sleep_range", MaidConfig.MAID_SLEEP_RANGE));
+        fields.add(Field.global("maid.maid_non_home_range", MaidConfig.MAID_NON_HOME_RANGE));
+        fields.add(Field.global("maid.bow_range", MaidConfig.BOW_RANGE));
+        fields.add(Field.global("maid.cross_bow_range", MaidConfig.CROSS_BOW_RANGE));
+        fields.add(Field.global("maid.danmaku_range", MaidConfig.DANMAKU_RANGE));
+        fields.add(Field.global("maid.trident_range", MaidConfig.TRIDENT_RANGE));
+        fields.add(Field.global("maid.feed_animal_max_number", MaidConfig.FEED_ANIMAL_MAX_NUMBER));
+        fields.add(Field.global("maid.owner_max_maid_num", MaidConfig.OWNER_MAX_MAID_NUM));
+        fields.add(Field.global("maid.maid_change_model", MaidConfig.MAID_CHANGE_MODEL));
+        fields.add(Field.global("maid.maid_gomoku_owner_limit", MaidConfig.MAID_GOMOKU_OWNER_LIMIT));
+        fields.add(Field.global("maid.replace_allay_percent", MaidConfig.REPLACE_ALLAY_PERCENT));
+        fields.add(Field.global("maid.enable_emoji", MaidConfig.ENABLE_EMOJI));
+        fields.add(Field.global("maid.emoji_check_rate", MaidConfig.EMOJI_CHECK_RATE));
+        fields.add(Field.global("maid.image_emoji_weight", MaidConfig.IMAGE_EMOJI_WEIGHT));
+        fields.add(Field.global("maid.kaomoji_emoji_weight", MaidConfig.KAOMOJI_EMOJI_WEIGHT));
+        fields.add(Field.global("chair.chair_change_model", ChairConfig.CHAIR_CHANGE_MODEL));
+        fields.add(Field.global("chair.chair_can_destroyed_by_anyone", ChairConfig.CHAIR_CAN_DESTROYED_BY_ANYONE));
+        fields.add(Field.global("misc.maid_fairy_power_point", MiscConfig.MAID_FAIRY_POWER_POINT));
+        fields.add(Field.global("misc.maid_fairy_spawn_probability", MiscConfig.MAID_FAIRY_SPAWN_PROBABILITY));
+        fields.add(Field.global("misc.player_death_loss_power_point", MiscConfig.PLAYER_DEATH_LOSS_POWER_POINT));
+        fields.add(Field.global("misc.give_smart_slab", MiscConfig.GIVE_SMART_SLAB));
+        fields.add(Field.global("misc.give_patchouli_book", MiscConfig.GIVE_PATCHOULI_BOOK));
+        fields.add(Field.global("misc.shrine_lamp_effect_cost", MiscConfig.SHRINE_LAMP_EFFECT_COST));
+        fields.add(Field.global("misc.shrine_lamp_max_storage", MiscConfig.SHRINE_LAMP_MAX_STORAGE));
+        fields.add(Field.global("misc.shrine_lamp_max_range", MiscConfig.SHRINE_LAMP_MAX_RANGE));
+        fields.add(Field.global("misc.scarecrow_range", MiscConfig.SCARECROW_RANGE));
+        fields.add(Field.global("global_ai.llm_enable", AIConfig.LLM_ENABLED));
+        fields.add(Field.global("global_ai.auto_gen_setting_enabled", AIConfig.AUTO_GEN_SETTING_ENABLED));
+        fields.add(Field.global("global_ai.maid_history_compress_token_limit", AIConfig.MAID_HISTORY_COMPRESS_TOKEN_LIMIT));
+        fields.add(Field.global("global_ai.max_tokens_per_player", AIConfig.MAX_TOKENS_PER_PLAYER));
+        fields.add(Field.global("global_ai.tts_enable", AIConfig.TTS_ENABLED));
         fields.add(new Field("player_gohei", "gohei", ServerConfig.GOHEI_ENABLED));
         fields.add(new Field("player_gohei", "gohei_offhand", ServerConfig.GOHEI_OFFHAND));
         fields.add(new Field("player_gohei", "damage", ServerConfig.GOHEI_DAMAGE));
@@ -180,6 +246,18 @@ public final class AdminSettings {
                 < changes.getOrDefault("maid_large_at", MaidGoheiConfig.LARGE_AT.get().doubleValue());
     }
 
+    static boolean validRewardRanges(Map<String, Double> changes) {
+        return validRange(changes, "mend", ServerConfig.MEND_MIN, ServerConfig.MEND_MAX)
+                && validRange(changes, "activity_power", ServerConfig.ACTIVITY_POWER_MIN, ServerConfig.ACTIVITY_POWER_MAX)
+                && validRange(changes, "activity_favor", ServerConfig.ACTIVITY_FAVOR_MIN, ServerConfig.ACTIVITY_FAVOR_MAX);
+    }
+
+    private static boolean validRange(Map<String, Double> changes, String key,
+                                      ModConfigSpec.ConfigValue<? extends Number> min, ModConfigSpec.ConfigValue<? extends Number> max) {
+        if (!changes.containsKey(key + "_min") && !changes.containsKey(key + "_max")) return true;
+        return changes.getOrDefault(key + "_min", min.get().doubleValue()) <= changes.getOrDefault(key + "_max", max.get().doubleValue());
+    }
+
     /** 提交前整批校验，旧页面只能更改打开后未被其他管理员调整的项。 */
     static boolean save(Map<String, Double> original, Map<String, Double> changes) {
         if (changes.isEmpty()) return true;
@@ -189,14 +267,19 @@ public final class AdminSettings {
     private static boolean applyChanges(Map<String, Double> original, Map<String, Double> changes) {
         Map<String, Field> fields = new LinkedHashMap<>();
         for (var field : fields()) fields.put(field.key(), field);
+        boolean common = false;
+        boolean server = false;
         for (var change : changes.entrySet()) {
             Field field = fields.get(change.getKey());
             if (field == null || !field.valid(change.getValue())
                     || !Double.valueOf(field.current()).equals(original.get(field.key()))) return false;
+            if (field.group().equals("global")) common = true;
+            else server = true;
         }
-        if (!validGroupSizes(changes)) return false;
+        if (!validGroupSizes(changes) || !validRewardRanges(changes)) return false;
         changes.forEach((key, value) -> fields.get(key).apply(value));
-        ServerConfig.save();
+        if (common) CommonConfig.CONFIG.save();
+        if (server) ServerConfig.save();
         return true;
     }
 }

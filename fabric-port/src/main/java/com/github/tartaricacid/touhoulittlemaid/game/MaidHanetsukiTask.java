@@ -1,6 +1,7 @@
 package com.github.tartaricacid.touhoulittlemaid.game;
 
 import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
+import com.github.tartaricacid.touhoulittlemaid.api.MaidActivityRewards;
 import com.github.tartaricacid.touhoulittlemaid.entity.backpack.data.WorkInventory;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.game.HanetsukiCourt.Action;
@@ -270,6 +271,7 @@ public final class MaidHanetsukiTask extends Behavior<EntityMaid> {
         }
         maid.swing(InteractionHand.MAIN_HAND);
         nextServe = time + 50;
+        MaidActivityRewards.onPlay(maid);
     }
 
     private void respond(EntityMaid maid, LivingEntity opponent, Entity ball) throws ReflectiveOperationException {
@@ -310,6 +312,7 @@ public final class MaidHanetsukiTask extends Behavior<EntityMaid> {
         }
         aim = aim.add(dx, 0, dz);
         api.hit.invoke(ball, maid, aim, api.judge.invoke(ball, maid));
+        if (maid.getUUID().equals(api.last.invoke(ball))) MaidActivityRewards.onPlay(maid);
     }
 
     private void stopMoving(EntityMaid maid) {

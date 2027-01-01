@@ -1,5 +1,6 @@
 package dev.liequan.smoke;
 
+import com.github.tartaricacid.touhoulittlemaid.config.ServerConfig;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.MaidSchedule;
 import com.github.tartaricacid.touhoulittlemaid.entity.backpack.BackpackManager;
 import com.github.tartaricacid.touhoulittlemaid.entity.backpack.data.InventoryAstrolabe;
@@ -15,6 +16,7 @@ import com.github.ysbbbbbb.kaleidoscopecookery.blockentity.kitchen.SteamerBlockE
 import com.github.ysbbbbbb.kaleidoscopecookery.blockentity.kitchen.StockpotBlockEntity;
 import net.fabricmc.api.DedicatedServerModInitializer;
 import net.fabricmc.fabric.api.command.v2.CommandRegistrationCallback;
+import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.minecraft.commands.Commands;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.component.DataComponents;
@@ -42,6 +44,10 @@ public final class CookingProbe implements DedicatedServerModInitializer {
     private static final BlockPos ORIGIN = new BlockPos(0, 80, 0);
 
     public void onInitializeServer() {
+        ServerLifecycleEvents.SERVER_STARTED.register(server -> {
+            ServerConfig.ACTIVITY_POWER_CHANCE.set(0);
+            ServerConfig.ACTIVITY_FAVOR_CHANCE.set(100);
+        });
         for (String step : List.of("start", "check", "status", "ready", "packed", "hold", "unpack")) {
             CommandRegistrationCallback.EVENT.register((dispatcher, context, selection) -> dispatcher.register(
                     Commands.literal("tlm_cook_" + step).requires(s -> s.getEntity() == null).executes(ctx -> {
@@ -84,6 +90,7 @@ public final class CookingProbe implements DedicatedServerModInitializer {
         maid.setInvulnerable(true);
         maid.setMaidBackpackType(BackpackManager.findBackpack(new ItemStack(InitItems.MAID_BACKPACK_BIG)).orElseThrow());
         maid.setCustomName(Component.literal(name));
+        maid.setTame(true, false);
         maid.setOwnerReference(EntityReference.of(new UUID(0, 58395)));
         maid.setSchedule(MaidSchedule.ALL);
         maid.getSchedulePos().changeHomeMode(maid, true);
@@ -152,6 +159,7 @@ public final class CookingProbe implements DedicatedServerModInitializer {
         auto.getTaskManager().cooking().step(level, auto);
         competitor.getTaskManager().cooking().step(level, competitor);
         check(auto.getTaskManager().cooking().busy() && !competitor.getTaskManager().cooking().busy(), "exclusive pot");
+        check(competitor.getFavorability() == 0, "reward for waiting for a busy pot");
         expect(competitor, F + "rice", 1);
         competitor.discard();
         var cut = cook(level, "cut", 3, 11, "tropical_fish", K + "iron_kitchen_knife", "cooked_cod", knife);
@@ -191,6 +199,7 @@ public final class CookingProbe implements DedicatedServerModInitializer {
         }
         strike.getTaskManager().cooking().step(level, strike);
         check(strike.getTaskManager().cooking().striking(), "over limit");
+        check(strike.getFavorability() == 0, "reward on strike");
         for (int i = 1; i < 4; i++) ItemsUtil.setStackInSlot(strike.getMaidBauble(), i, ItemStack.EMPTY);
     }
 
@@ -201,6 +210,9 @@ public final class CookingProbe implements DedicatedServerModInitializer {
             String name = maid.getName().getString();
             if (!name.equals("full") && !name.equals("pair")) continue;
             var jobs = maid.getTaskManager().cooking();
+            // Water and tea bag are added in quick succession. A full bag keeps serving blocked past expiry.
+            check(maid.getFavorability() == 1, "wrong reward before serving " + name + " " + maid.getFavorability());
+            System.out.println("COOK waiting " + name + " " + step + " favor=" + maid.getFavorability());
             if (!fill) {
                 System.out.println("COOK backpack " + name + " " + jobs.status(0) + "/" + jobs.status(1));
                 check("full".equals(jobs.status(0)) || "full".equals(jobs.status(1)), "no full warning " + name);
@@ -256,6 +268,13 @@ public final class CookingProbe implements DedicatedServerModInitializer {
         }
         if (!verify) return;
         check(cooks.size() == 13, "missing cooks");
+        cooks.forEach((name, maid) -> {
+            int points = maid.getFavorability();
+            System.out.println("COOK rewards " + name + " favor=" + points);
+            check(points > 0, "missing work reward for " + name);
+        });
+        check(cooks.get("pair").getFavorability() == 2, "rice should award once for adding and once for serving");
+        check(cooks.get("full").getFavorability() == 2, "expected one roll for preparation and one for twelve cups");
         expect(cooks.get("multi"), "cooked_cod", 1);
         expect(cooks.get("multi"), K + "cooked_rice", 1);
         expect(cooks.get("multi"), "bucket", 1);

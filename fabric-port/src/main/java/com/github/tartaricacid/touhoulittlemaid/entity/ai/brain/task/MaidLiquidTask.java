@@ -1,5 +1,6 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task;
 
+import com.github.tartaricacid.touhoulittlemaid.api.MaidActivityRewards;
 import com.github.tartaricacid.touhoulittlemaid.entity.backpack.data.MaidAutomation;
 import com.github.tartaricacid.touhoulittlemaid.entity.backpack.data.WorkInventory;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.BucketHand;
@@ -544,6 +545,7 @@ public final class MaidLiquidTask extends Behavior<EntityMaid> {
                 : block.pickupBlock(maid, level, pos, state);
         if (result.isEmpty() || result.is(Items.BUCKET)) return false;
         hand.fill(maid, result);
+        MaidActivityRewards.onWork(maid);
         maid.getLookControl().setLookAt(aim(pos));
         if (block != null) {
             block.getPickupSound().ifPresent(sound -> maid.playSound(sound, 1, 1));

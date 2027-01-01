@@ -1,5 +1,6 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.projectile;
 
+import com.github.tartaricacid.touhoulittlemaid.api.MaidActivityRewards;
 import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
 import com.github.tartaricacid.touhoulittlemaid.advancements.maid.TriggerType;
 import com.github.tartaricacid.touhoulittlemaid.api.event.MaidFishedEvent;
@@ -393,6 +394,7 @@ public class MaidFishingHook extends Projectile {
         if (maidOwner != null && maidOwner.getOwner() instanceof ServerPlayer serverPlayerIn) {
             serverPlayer = serverPlayerIn;
         }
+        boolean rewarded = false;
         for (ItemStack result : randomItems) {
             if (result.isEmpty()) {
                 continue;
@@ -402,7 +404,13 @@ public class MaidFishingHook extends Projectile {
             }
             ItemEntity itemEntity = new ItemEntity(this.level(), maid.getX(), maid.getY() + 0.5, maid.getZ(), result);
             itemEntity.setDeltaMovement(0, 0.1, 0);
-            if (this.level.addFreshEntity(itemEntity) && WorkInventory.active(maid)) WorkInventory.collect(maid, itemEntity);
+            if (this.level.addFreshEntity(itemEntity)) {
+                if (!rewarded) {
+                    MaidActivityRewards.onWork(maid);
+                    rewarded = true;
+                }
+                if (WorkInventory.active(maid)) WorkInventory.collect(maid, itemEntity);
+            }
             this.level.addFreshEntity(new ExperienceOrb(maid.level(), maid.getX(), maid.getY() + 0.5, maid.getZ(), this.random.nextInt(6) + 1));
         }
     }

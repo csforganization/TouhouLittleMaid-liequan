@@ -10,6 +10,8 @@ import cn.sh1rocu.touhoulittlemaid.util.transfer.*;
 import com.github.tartaricacid.touhoulittlemaid.advancements.maid.TriggerType;
 import com.github.tartaricacid.touhoulittlemaid.api.backpack.IMaidBackpack;
 import com.github.tartaricacid.touhoulittlemaid.api.event.MaidPickupEvent;
+import com.github.tartaricacid.touhoulittlemaid.compat.clumps.ClumpedOrb;
+import com.github.tartaricacid.touhoulittlemaid.config.ServerConfig;
 import com.github.tartaricacid.touhoulittlemaid.config.subconfig.MaidConfig;
 import com.github.tartaricacid.touhoulittlemaid.datagen.tag.TagItem;
 import com.github.tartaricacid.touhoulittlemaid.entity.backpack.data.WorkInventory;
@@ -70,6 +72,8 @@ public class MaidItemManager {
     public static final String MAID_HIDE_INVENTORY_TAG = "MaidHideInventory";
     public static final String MAID_TASK_INVENTORY_TAG = "MaidTaskInventory";
     private static final String ACTIVE_CONSUMPTION = "MaidActiveConsumption";
+    private static final EquipmentSlot[] MENDING_SLOTS = {EquipmentSlot.MAINHAND, EquipmentSlot.OFFHAND,
+            EquipmentSlot.HEAD, EquipmentSlot.CHEST, EquipmentSlot.LEGS, EquipmentSlot.FEET};
 
     private final EntityMaid maid;
     /**
@@ -384,8 +388,11 @@ public class MaidItemManager {
             maid.take(entityXPOrb, 1);
             maid.tryPlayMaidPickupSound();
 
-            var gear = new CombinedResourceHandler<>(armorInvWrapper, handsInvWrapper, maidBauble);
-            giveRepairExperience(gear, entityXPOrb.getValue());
+            if (entityXPOrb instanceof ClumpedOrb clumped) {
+                giveRepairExperience(maidBauble, clumped.tlm$takeOne());
+                return;
+            }
+            giveRepairExperience(maidBauble, entityXPOrb.getValue());
             // 合并的球共享面值，每次拾取只结算一个，剩余的球保留原面值。
             var orb = (ExperienceOrbAccessor) entityXPOrb;
             int count = orb.tlm$count();
@@ -409,7 +416,8 @@ public class MaidItemManager {
             maid.tryPlayMaidPickupSound();
 
             // P 点则可以修补女仆身上所有的物品栏（包括背包）
-            giveRepairExperience(getAllInv(), EntityPowerPoint.transPowerValueToXpValue(powerPoint.getValue()));
+            giveRepairExperience(new CombinedResourceHandler<>(maidBauble, maidInv),
+                    EntityPowerPoint.transPowerValueToXpValue(powerPoint.getValue()));
             powerPoint.discard();
         }
     }
@@ -710,40 +718,84 @@ public class MaidItemManager {
         }
     }
 
+    /** 按实体编号错开检查。存量经验每轮只修一件，独立于拾取开关和新拾取的经验。 */
+    void mendEquipment() {
+        long phase = (long) maid.tickCount + maid.getId();
+        if (phase % 20 != 0 || !maid.isAlive() || maid.legacyBlocked() || !(maid.level() instanceof ServerLevel level)
+                || !ServerConfig.MEND_WITH_STORED_XP.get() || phase % (ServerConfig.MEND_INTERVAL.get() * 20) != 0) return;
+        int saved = maid.getExperience();
+        if (saved <= 0) return;
+        int remaining = repairItems(level, maidBauble, saved, true);
+        if (remaining != saved) maid.setExperience(remaining);
+    }
+
     private void giveRepairExperience(ResourceHandler<ItemVariant> inventory, int experience) {
         if (!(maid.level() instanceof ServerLevel level) || experience <= 0) return;
-        int[] candidates = new int[inventory.size()];
+        int remaining = repairItems(level, inventory, experience, false);
+        if (remaining > 0) {
+            maid.setExperience((int) Math.min(Integer.MAX_VALUE, (long) maid.getExperience() + remaining));
+        }
+    }
+
+    private ItemStack repairStack(ResourceHandler<ItemVariant> inventory, int slot) {
+        if (slot >= MENDING_SLOTS.length) return ItemUtil.getStack(inventory, slot - MENDING_SLOTS.length);
+        EquipmentSlot equipment = MENDING_SLOTS[slot];
+        // 不改变跨刻借用的工具凭据。归还工作物品后再检查原主手。
+        if (equipment == EquipmentSlot.MAINHAND) return grip == null ? maid.equippedMainHand() : ItemStack.EMPTY;
+        return maid.getItemBySlot(equipment);
+    }
+
+    private int repairItems(ServerLevel level, ResourceHandler<ItemVariant> inventory, int experience, boolean stored) {
+        int size = MENDING_SLOTS.length + inventory.size();
+        int[] candidates = null;
         int count = 0;
-        for (int slot = 0; slot < inventory.size(); slot++) {
-            ItemStack stack = ItemUtil.getStack(inventory, slot);
+        for (int slot = 0; slot < size; slot++) {
+            if (slot >= MENDING_SLOTS.length && inventory.getAmountAsInt(slot - MENDING_SLOTS.length) == 0) continue;
+            ItemStack stack = repairStack(inventory, slot);
             if (stack.isDamaged() && !stack.is(TagItem.MAID_MENDING_BLOCKLIST_ITEM)
                     && EnchantmentHelper.has(stack, EnchantmentEffectComponents.REPAIR_WITH_XP)) {
+                if (candidates == null) candidates = new int[size];
                 candidates[count++] = slot;
             }
         }
-        while (experience > 0 && count > 0) {
+        int attempts = stored ? Math.min(count, 1) : count;
+        while (experience > 0 && attempts-- > 0) {
             int index = maid.getRandom().nextInt(count);
             int slot = candidates[index];
             candidates[index] = candidates[--count];
-            ItemVariant before = inventory.getResource(slot);
-            int amount = inventory.getAmountAsInt(slot);
-            ItemStack repaired = before.toStack(amount);
+            ItemStack repaired = repairStack(inventory, slot);
             if (!repaired.isDamaged()) continue;
-            int capacity = EnchantmentHelper.modifyDurabilityToRepairFromXp(level, repaired, experience);
-            int repair = Math.min(capacity, repaired.getDamageValue());
-            if (repair <= 0) continue;
-            repaired.setDamageValue(repaired.getDamageValue() - repair);
-            // ItemVariant.toStack 返回副本。原槽替换和经验结算必须同时成功。
-            try (Transaction tx = Transaction.openOuter()) {
-                if (inventory.extract(slot, before, amount, tx) != amount
-                        || inventory.insert(slot, ItemVariant.of(repaired), amount, tx) != amount) continue;
-                tx.commit();
+            int limit = repaired.getDamageValue();
+            if (stored) {
+                int min = ServerConfig.MEND_MIN.get();
+                int max = ServerConfig.MEND_MAX.get();
+                limit = Math.min(limit, maid.getRandom().nextIntBetweenInclusive(Math.min(min, max), Math.max(min, max)));
             }
-            experience -= (int) ((long) repair * experience / capacity);
+            // 大额存量不直接传给浮点附魔计算，避免修补量溢出后多扣经验。
+            int budget = stored ? Math.min(experience, limit) : experience;
+            int capacity = EnchantmentHelper.modifyDurabilityToRepairFromXp(level, repaired, budget);
+            int repair = Math.min(capacity, limit);
+            if (repair <= 0) continue;
+            if (slot < MENDING_SLOTS.length) {
+                // 直接修改装备，保留正在使用的盾、弓等物品的引用。
+                repaired.setDamageValue(repaired.getDamageValue() - repair);
+            } else {
+                int indexInBag = slot - MENDING_SLOTS.length;
+                int amount = repaired.getCount();
+                ItemVariant before = ItemVariant.of(repaired);
+                repaired.setDamageValue(repaired.getDamageValue() - repair);
+                // 饰品和背包读到的是副本。原槽替换成功后才结算经验。
+                try (Transaction tx = Transaction.openOuter()) {
+                    if (inventory.extract(indexInBag, before, amount, tx) != amount
+                            || inventory.insert(indexInBag, ItemVariant.of(repaired), amount, tx) != amount) continue;
+                    tx.commit();
+                }
+            }
+            // 拾球沿用原版取整。存量会反复检查，不能用同一点经验无限修复单次磨损。
+            long cost = (long) repair * budget;
+            experience -= (int) (stored ? Math.ceilDiv(cost, capacity) : cost / capacity);
         }
-        if (experience > 0) {
-            maid.setExperience((int) Math.min(Integer.MAX_VALUE, (long) maid.getExperience() + experience));
-        }
+        return experience;
     }
 
     private boolean isNetheriteArmor(ItemStack stack) {

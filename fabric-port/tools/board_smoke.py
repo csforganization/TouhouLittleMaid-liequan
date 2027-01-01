@@ -429,6 +429,10 @@ def run():
     artifact = verify()
     puzzles = puzzles_in(artifact)
     work, port, cp = prepare_server(artifact, 'boards-live-')
+    # This suite compares exact win bonuses. board_ai_live.py tests the independent play bonus.
+    config = work / 'server/config'
+    config.mkdir()
+    (config / 'touhoulittlemaid-liequan-server.toml').write_text('[ActivityRewards]\nMaidActivityPlayEnabled = false\n')
     with TestClients() as clients:
         with server(work, cp, 'board-server', port, clients=clients) as game:
             game.command('forceload add 0 0', 'to be force loaded')
@@ -439,7 +443,7 @@ def run():
             game.command('summon touhou_little_maid:maid 8.5 80 8.5 {Tags:["tlm_test"],NoAI:1b,PersistenceRequired:1b}',
                          'Summoned new')
             with client_session(work, artifact, port, game, 'WORK_HONEY') as client:
-                exercise(game, client, ['board_games'])
+                exercise(game, client, ['board_games'], play_rewards=False)
             game.command('tick unfreeze', 'The game is running normally')
             with pair(work, artifact, port, game) as users:
                 previews(game, users[0], puzzles)

@@ -34,15 +34,17 @@ public class PicnicBasketItemHandler extends ItemAccessItemHandler {
     }
 
     public void set(int index, ItemVariant resource, int amount) {
+        if (amount < 0 || (amount > 0 && resource.isBlank())) return;
+        ItemVariant current = getResource(index);
+        int count = getAmountAsInt(index);
+        // 旧食物可能已失去 FOOD。物品和组件相同时只取走差量，留在原格的部分无需重新入篮。
+        int retained = current.equals(resource) ? Math.min(count, amount) : 0;
+        int removed = count - retained;
+        int added = amount - retained;
+        if (removed == 0 && added == 0) return;
         try (Transaction tx = Transaction.openOuter()) {
-            ItemVariant currentResource = this.getResource(index);
-            int currentAmount = this.getAmountAsInt(index);
-            if (currentAmount > 0) {
-                this.extract(index, currentResource, currentAmount, tx);
-            }
-            if (!resource.isBlank() && amount > 0) {
-                this.insert(index, resource, amount, tx);
-            }
+            if (removed > 0 && extract(index, current, removed, tx) != removed) return;
+            if (added > 0 && insert(index, resource, added, tx) != added) return;
             tx.commit();
         }
     }

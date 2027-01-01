@@ -31,6 +31,19 @@ public class ServerConfig {
 
     public static ModConfigSpec.BooleanValue ALLOW_LUNCH_BAG;
     public static ModConfigSpec.DoubleValue PLAYER_POWER_LIMIT;
+    public static ModConfigSpec.BooleanValue MEND_WITH_STORED_XP;
+    public static ModConfigSpec.IntValue MEND_INTERVAL;
+    public static ModConfigSpec.IntValue MEND_MIN;
+    public static ModConfigSpec.IntValue MEND_MAX;
+    public static ModConfigSpec.BooleanValue ACTIVITY_WORK_ENABLED;
+    public static ModConfigSpec.BooleanValue ACTIVITY_PLAY_ENABLED;
+    public static ModConfigSpec.IntValue ACTIVITY_INTERVAL;
+    public static ModConfigSpec.IntValue ACTIVITY_POWER_CHANCE;
+    public static ModConfigSpec.DoubleValue ACTIVITY_POWER_MIN;
+    public static ModConfigSpec.DoubleValue ACTIVITY_POWER_MAX;
+    public static ModConfigSpec.IntValue ACTIVITY_FAVOR_CHANCE;
+    public static ModConfigSpec.IntValue ACTIVITY_FAVOR_MIN;
+    public static ModConfigSpec.IntValue ACTIVITY_FAVOR_MAX;
     public static ModConfigSpec.IntValue CHEF_HAT_LIMIT;
     public static ModConfigSpec.IntValue COOKING_ACTION_INTERVAL;
     public static ModConfigSpec.IntValue COOKING_ACTION_RANDOM;
@@ -64,6 +77,7 @@ public class ServerConfig {
     public static ModConfigSpec.DoubleValue GOHEI_TURN_LIMIT;
     private static ModConfigSpec spec;
     private static volatile ReentrantLock editLock = new ReentrantLock();
+    private static volatile ReentrantLock commonLock = new ReentrantLock();
 
     public enum Match {
         GOMOKU_MAID(3), GOMOKU_PLAYER(3),
@@ -119,11 +133,13 @@ public class ServerConfig {
 
     // FCP 的文件监听线程会读盘后替换整份配置。save() 自身在写盘之后才加锁，无法保护之前的修改。
     public static void onLoading(ModConfig config) {
-        if (config.getType() != ModConfig.Type.SERVER || config.getSpec() != spec) return;
+        boolean common = config.getType() == ModConfig.Type.COMMON && config.getSpec() == CommonConfig.CONFIG;
+        if (!common && (config.getType() != ModConfig.Type.SERVER || config.getSpec() != spec)) return;
         try {
             var field = ModConfig.class.getDeclaredField("lock");
             if (field.trySetAccessible() && field.get(config) instanceof ReentrantLock lock) {
-                editLock = lock;
+                if (common) commonLock = lock;
+                else editLock = lock;
                 return;
             }
         } catch (ReflectiveOperationException | RuntimeException ignored) {
@@ -134,10 +150,14 @@ public class ServerConfig {
 
     public static boolean edit(BooleanSupplier changes) {
         var lock = editLock;
+        var common = commonLock;
+        // OP 页面的一次提交可能同时修改两份配置。与文件监听器共用锁，始终按同一顺序获取。
         lock.lock();
+        common.lock();
         try {
             return changes.getAsBoolean();
         } finally {
+            common.unlock();
             lock.unlock();
         }
     }
@@ -163,6 +183,31 @@ public class ServerConfig {
         PLAYER_POWER_LIMIT = builder.comment("Server-wide player P limit. Lowering trims excess P. Raising does not grant P.",
                         "Full-cost altar recipes and the Echo Bell use the current limit.")
                 .defineInRange("PlayerPowerLimit", (double) PowerAttachment.MAX_POWER, 0.01, 1000.0);
+        MEND_WITH_STORED_XP = builder.comment("Use stored maid XP for Mending. Does not change orb or P pickup.")
+                .define("MaidMendWithStoredXp", true);
+        MEND_INTERVAL = builder.comment("Seconds between attempts to mend one randomly selected equipped item or bauble.")
+                .defineInRange("MaidMendIntervalSeconds", 20, 1, 3600);
+        MEND_MIN = builder.comment("Durability restored per attempt, inclusive. Limited by existing damage and stored XP.")
+                .defineInRange("MaidMendMin", 2, 1, 65535);
+        MEND_MAX = builder.defineInRange("MaidMendMax", 4, 1, 65535);
+        builder.comment("Only successful work and play actions can trigger a roll. Waiting never grants a reward.")
+                .push("ActivityRewards");
+        ACTIVITY_WORK_ENABLED = builder.define("MaidActivityWorkEnabled", true);
+        ACTIVITY_PLAY_ENABLED = builder.define("MaidActivityPlayEnabled", true);
+        ACTIVITY_INTERVAL = builder.comment("Minimum seconds between rolls for each maid. Work and play share the cooldown, even after a miss.")
+                .defineInRange("MaidActivityIntervalSeconds", 60, 1, 3600);
+        ACTIVITY_POWER_CHANCE = builder.comment("Chance (%) per roll to drop P near the maid. Zero disables P drops.")
+                .defineInRange("MaidActivityPowerChance", 10, 0, 100);
+        ACTIVITY_POWER_MIN = builder.comment("P per drop, inclusive, in steps of 0.01 P. Set both bounds equal for a fixed drop.",
+                        "When a maid picks up a drop, each full 0.04 P in that drop yields 1 XP.")
+                .defineInRange("MaidActivityPowerMin", 0.04, 0.01, 5.0);
+        ACTIVITY_POWER_MAX = builder.defineInRange("MaidActivityPowerMax", 0.06, 0.01, 5.0);
+        ACTIVITY_FAVOR_CHANCE = builder.comment("Independent chance (%) per roll to gain favorability. Zero disables this bonus.")
+                .defineInRange("MaidActivityFavorChance", 10, 0, 100);
+        ACTIVITY_FAVOR_MIN = builder.comment("Favorability per reward, inclusive. Set both bounds equal for a fixed gain.")
+                .defineInRange("MaidActivityFavorMin", 1, 1, 384);
+        ACTIVITY_FAVOR_MAX = builder.defineInRange("MaidActivityFavorMax", 1, 1, 384);
+        builder.pop();
         CHEF_HAT_LIMIT = builder.defineInRange("ChefHatLimit", 3, 0, 30);
         COOKING_ACTION_INTERVAL = builder.comment("Base delay between cooking actions in ticks. Urgent wok turns take priority.")
                 .defineInRange("CookingActionIntervalTicks", 5, 5, 60);

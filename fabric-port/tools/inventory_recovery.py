@@ -31,7 +31,8 @@ def run():
     with server(root, cp, 'recover', port) as game:
         game.command('forceload add 0 0', 'to be force loaded')
         prepare_entity_chunk(game)
-        game.command('tlm_repair', 'TLM_REPAIR passed')
+        repair = game.command('tlm_repair', 'TLM_REPAIR (passed|failed.*)|An unexpected error occurred')
+        require(repair[1] == 'passed', repair[0])
         missing = {'id': 'gone_mod:missing', 'count': 1}
         bad = {'id': 'minecraft:iron_sword', 'components': {'minecraft:damage': 'invalid'}}
         lost = {'id': 'minecraft:coal', 'components': {'gone_mod:old': 1}}
@@ -61,7 +62,7 @@ def run():
                      'Modified entity data')
         for key in ('MaidInventory', 'MaidBaubleInventory'):
             require('id:' not in entity_data(game, key + '.stacks'), 'Retained deleted item')
-    print('PASS inventory: per-slot recovery, fixed sizes, utility inventory, cooking jobs, restart, XP, P and broken bauble')
+    print('PASS inventory: per-slot recovery, fixed sizes, utility inventory, cooking jobs, restart, XP, P, random single-item mending, active hands, work grip and broken bauble')
 
 
 if __name__ == '__main__':

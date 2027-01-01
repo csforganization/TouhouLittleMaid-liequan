@@ -68,7 +68,7 @@ public class MaidShearTask extends MaidChoreTask {
             maid.getLookControl().setLookAt(animal);
             target.shear(level, SoundSource.BLOCKS, tool);
             return true;
-        })) afterAction();
+        })) afterAction(maid);
     }
 
     private NearestVisibleLivingEntities getEntities(EntityMaid maid) {

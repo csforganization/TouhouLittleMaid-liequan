@@ -20,6 +20,7 @@ import com.github.tartaricacid.touhoulittlemaid.debug.target.DebugClientRenderEv
 import com.github.tartaricacid.touhoulittlemaid.event.ClientExtensionsEvent;
 import com.github.tartaricacid.touhoulittlemaid.event.ClientTickEvent;
 import com.github.tartaricacid.touhoulittlemaid.network.NetworkHandler;
+import com.github.tartaricacid.touhoulittlemaid.network.message.SyncMaidRangesPackage;
 import com.github.tartaricacid.touhoulittlemaid.util.EntityCacheUtil;
 import fuzs.forgeconfigapiport.fabric.api.v5.ModConfigEvents;
 import net.fabricmc.api.ClientModInitializer;
@@ -43,6 +44,7 @@ public class TouhouLittleMaidFabricClient implements ClientModInitializer {
     public void onInitializeClient() {
         ClientRecipeSynchronizedEvent.EVENT.register(ClientRecipeEvent::onRecipeReceived);
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> {
+            SyncMaidRangesPackage.setRemote(null);
             ClientRecipeEvent.clear();
             ChefHatScreen.clear();
             clearVisualState();

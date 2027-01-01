@@ -5,7 +5,7 @@ import com.github.tartaricacid.touhoulittlemaid.init.InitItems;
 import net.minecraft.world.item.ItemStack;
 import com.github.tartaricacid.touhoulittlemaid.entity.task.cooking.Kitchen;
 import cn.sh1rocu.touhoulittlemaid.util.transfer.ItemUtil;
-import com.github.tartaricacid.touhoulittlemaid.config.subconfig.MaidConfig;
+import com.github.tartaricacid.touhoulittlemaid.network.message.SyncMaidRangesPackage;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.SchedulePos;
 import com.github.tartaricacid.touhoulittlemaid.util.RenderHelper;
@@ -81,8 +81,9 @@ public class MaidAreaRenderEvent {
         AABB aabb = maid.getBoundingBox().move(0, -1, 0);
         Gizmos.cuboid(aabb, GizmoStyle.fill(ARGB.colorFromFloat(0.8F, 0.2F, 0.75F, 0.8F)));
 
+        var ranges = SyncMaidRangesPackage.display();
         if (workPos != null) {
-            double radius = MaidConfig.MAID_WORK_RANGE.get() + 0.1;
+            double radius = ranges.work() + 0.1;
             renderArea(workPos, radius, 0xffff0000);
 
             Vec3 textPos = new Vec3(workPos.getX() + 0.5, workPos.getY() + 2, workPos.getZ() + 0.5);
@@ -92,7 +93,7 @@ public class MaidAreaRenderEvent {
         }
 
         if (idlePos != null) {
-            double radius = MaidConfig.MAID_IDLE_RANGE.get();
+            double radius = ranges.idle();
             renderArea(idlePos, radius, 0xff00ff00);
             Vec3 textPos = new Vec3(idlePos.getX() + 0.5, idlePos.getY() + 2, idlePos.getZ() + 0.5);
             if (idlePos.equals(workPos)) {
@@ -106,7 +107,7 @@ public class MaidAreaRenderEvent {
         }
 
         if (resetPos != null) {
-            double radius = MaidConfig.MAID_SLEEP_RANGE.get() - 0.1;
+            double radius = ranges.sleep() - 0.1;
             renderArea(resetPos, radius, 0xff0000ff);
             Vec3 textPos = new Vec3(resetPos.getX() + 0.5, resetPos.getY() + 2, resetPos.getZ() + 0.5);
             if (resetPos.equals(idlePos)) {

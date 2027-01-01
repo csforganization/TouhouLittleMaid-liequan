@@ -1,6 +1,5 @@
 package com.github.tartaricacid.touhoulittlemaid.client.gui.entity.maid;
 
-import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
 import com.github.tartaricacid.touhoulittlemaid.api.event.client.OpenPatchouliBookEvent;
 import com.github.tartaricacid.touhoulittlemaid.client.gui.mod.PatchouliWarningScreen;
 import com.github.tartaricacid.touhoulittlemaid.client.gui.widget.button.MaidSideTabButton;
@@ -15,7 +14,6 @@ import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
-import net.neoforged.neoforge.client.gui.ConfigurationScreen;
 
 import java.util.List;
 import java.util.Locale;
@@ -53,7 +51,7 @@ public class MaidSideTabs<T extends AbstractMaidContainer> {
             } else {
                 Screen parent = ScreenUtil.getScreen();
                 if (parent != null) {
-                    ScreenUtil.setScreen(new ConfigurationScreen(TouhouLittleMaid.FABRIC_ID, parent));
+                    ScreenUtil.setScreen(GlobalSettings.fallback(parent));
                 }
             }
         });

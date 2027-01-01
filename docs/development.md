@@ -38,6 +38,46 @@ python3 -Bu fabric-port/tools/maid_table.py
 python3 -Bu fabric-port/tools/llm_smoke.py
 ```
 
+### 女仆工作、游戏与修补
+
+下面的用例运行当前构建。升级测试需要本地 1.7.12 正式包，Clumps 和球韵测试各自接收一份本地依赖。可选模组只复制到对应的临时实例。
+
+```sh
+python3 -Bu fabric-port/tools/ranged_impact_smoke.py --players
+python3 -Bu fabric-port/tools/snow_follow.py
+python3 -Bu fabric-port/tools/activity_rewards.py
+python3 -Bu fabric-port/tools/chore_sequence.py --handoff
+python3 -Bu fabric-port/tools/sickle.py --baseline
+python3 -Bu fabric-port/tools/fishing_ai.py
+python3 -Bu fabric-port/tools/inventory_recovery.py
+python3 -Bu fabric-port/tools/picnic_meal.py
+python3 -Bu fabric-port/tools/picnic_smoke.py
+python3 -Bu fabric-port/tools/picnic_wither.py
+python3 -Bu fabric-port/tools/mending_upgrade.py --reference /绝对路径/TouhouLittleMaid-liequan-1.7.12+mc26.2.jar
+python3 -Bu fabric-port/tools/clumps.py /绝对路径/Clumps-fabric-26.2-26.2.1.jar
+python3 -Bu fabric-port/tools/sports_rewards.py /绝对路径/Rhythm-of-the-Racket-liequan-1.1.0-beta.3-mc26.2-fabric.jar
+python3 -Bu fabric-port/tools/sports_rewards.py /绝对路径/Rhythm-of-the-Racket-liequan-1.1.0-beta.3-mc26.2-fabric.jar --xiangqi
+python3 -Bu fabric-port/tools/board_ai_live.py
+python3 -Bu fabric-port/tools/board_smoke.py
+python3 -Bu fabric-port/tools/compat_smoke.py --menu-only
+```
+
+- 雪球测试检查出手高度、移动时自撞、近距离、积雪、意外击中生物和主人。省略 `--players` 可仅运行专服场景。
+- `snow_follow.py` 在隔离专服以正常速度跑 8 条路线。普通平地、寒冷裸地和暖区积雪作对照，另测雪原薄雪步行及疾跑、四层雪、八层雪和厚薄交替。每条路线先站 40 刻、赶路 320 刻、再停 180 刻，检查停步、瞬移、赶路中投球和停稳后恢复游戏。另测女仆瞄准后收到行走目标的那一刻，确认取消投球会保留路径且不结算奖励。
+- `activity_rewards.py` 在每次抽取后推进 1200 刻好感计时，抽样 4800 次，检查默认概率、三种面值、拾取换算和未中奖时的冷却。另将好感概率设为 100%，模拟一小时，8 名每秒工作并游戏的女仆各判定 60 次，每 5 分钟玩一次的判定 12 次，空等的为 0 次。用实际女仆刻检查第 1199 刻不能重复抽取、第 1200 刻无动作不发奖，以及 1 秒间隔下第 0、5、10、20 刻连续取水只判定两次。另查不同女仆、换任务、拾取与溢出、好感升级、重启保留冷却、到期后空等 1200 刻不积攒机会。
+- `task_smoke.py` 复用同一位主人和女仆。各用例开始前仅在测试存档中清零奖励冷却，设 3600 秒间隔、100% 好感概率，检查连续工作和打雪仗。没有治疗需求、无效饮品、棋局等待、空弩和未击杀的弹幕不会触发额外奖励。`board_ai_live.py` 检查三种棋等待 440 刻后好感不变、落子增加一次，`board_smoke.py` 关闭额外奖励后检查原有胜负结算。
+- `chore_sequence.py --handoff` 检查中断和恢复后的四种工作，按实际动作时刻和 3 秒间隔逐刻比对好感。`sickle.py --baseline` 检查家园和跟随两种模式下挥镰收割 25 株。`fishing_ai.py` 区分抛竿与收获。`cooking.py` 核对 13 位厨师的过程奖励，其中米饭和茶在投料后、满包等待时、重启及出餐后分别检查。`hanetsuki.py --minimal` 根据实际发球、回球和击球者核对每位女仆的间隔。
+- `inventory_recovery.py` 用默认配置推进 72000 个女仆刻，核对 180 次修补间隔、2～4 点耐久与实际扣费。另用自定义配置逐轮检查修补的槽位、修复量、经验消耗、工作借用和正在使用的装备。`mending_upgrade.py` 让旧包创建世界，换包后复查同一位女仆、普通背包、饰品和旧配置，再关闭定时修补重启。
+- `picnic_smoke.py` 复用两个无头客户端。用 6 个命名紫水晶碎片模拟旧篮中已失去食物属性的物品，和 7 个烤马铃薯一起右键取半，核对原格、背包、重新开篮、部分 Shift 转移、满包重试和拒绝新放入非食物。再用带名称、描述、自定义数据和模型设置的篮子，检查拆中心保留第 6 槽的 3 根胡萝卜，取空后拆角落得到空篮，以及多人取放、重启、稀疏格位和满篮。
+- `picnic_meal.py` 在专服让女仆吃掉 4 个苹果，重启后用 TNT 拆垫，检查只掉落一个带原标识的篮子，内含剩下的 7 个苹果，并确认没有带回无关的修理费用组件。
+- `picnic_wither.py` 让真实凋灵受伤，精确推进至第 19、20 刻。分别测试先破坏角落和先破坏中心，核对一个具名篮、第 1 格的 4 个面包、第 7 格的 2 片西瓜及重启后的掉落实体 UUID。另测生物破坏、方块掉落、相邻结构、孤立边块、命令移除、战利品查询、自定义掉落表和空表。
+- `clumps.py` 检查混合与同面值合并、取消拾取、修补扣费、部分拾取、死亡大额掉落首次分组、合并和重启。Clumps 26.2.1 由条件 Mixin 对接。无 Clumps 时由 `inventory_recovery.py` 检查原版合并经验球。
+- `settings_screen.py` 与 `maid_panel.py` 分别检查 Cloth 和原版对话框的服务端权限、数值边界、保存和撤权。`compat_smoke.py --client` 和 `--menu-only` 覆盖有无 Cloth 时的联机个人设置。
+
+联动模组在服务端主线程确认一次有效动作后，调用 [MaidActivityRewards](../fabric-port/src/main/java/com/github/tartaricacid/touhoulittlemaid/api/MaidActivityRewards.java) 的 `onWork(EntityMaid)` 或 `onPlay(EntityMaid)` 一次。选中任务、播放动画、等待或尝试失败时不调用。调用方无需计时或补发回调。女仆本体在两个入口共用的判定逻辑中检查冷却、抽取 P 点和好感奖励。每位女仆的剩余间隔随 `FavorabilityManagerCounter.ActivityReward` 存档，计时归零时不执行抽取。
+
+方庭球韵联测覆盖连续发球、台球击球、无效动作、紧接工作及 UUID 回调。加 `--xiangqi` 后在球韵象棋桌上检查入座、等待、超时未落子和重开后的四手棋。女仆执红，两次落子都在 1200 刻内，预期只有第一手能触发奖励。球韵 beta.2 会上报超时未落子的回合，联测使用修正后的 beta.3（`f0930f83`）和 beta.4（`6d02756a`）。
+
 ### 原版外观与 Showcase
 
 `vanilla_smoke.py` 在同一无头客户端检查旧设置清除、原版外观、物品组件、资源包启用和移除。验证 YSM 时，将 `TLM_YSM_MODS` 指向含 Showcase 客户端和 Linux x64 专服 JAR 的目录，使用隔离测试世界运行以下用例。

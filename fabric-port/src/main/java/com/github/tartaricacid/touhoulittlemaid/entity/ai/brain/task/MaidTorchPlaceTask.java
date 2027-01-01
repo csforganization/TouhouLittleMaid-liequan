@@ -1,5 +1,6 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task;
 
+import com.github.tartaricacid.touhoulittlemaid.api.MaidActivityRewards;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.WorkHand;
 import com.github.tartaricacid.touhoulittlemaid.init.InitBrains;
@@ -48,6 +49,7 @@ public class MaidTorchPlaceTask extends MaidHandTask {
             BlockState torchState = Blocks.TORCH.defaultBlockState();
             if (!world.setBlock(pos, torchState, Block.UPDATE_ALL_IMMEDIATE) || !world.getBlockState(pos).is(Blocks.TORCH)) return held;
             WorkHand.swing(maid, InteractionHand.MAIN_HAND);
+            MaidActivityRewards.onWork(maid);
             SoundType soundType = torchState.getSoundType();
             world.playSound(null, pos, soundType.getPlaceSound(), SoundSource.BLOCKS,
                     (soundType.getVolume() + 1.0F) / 2.0F, soundType.getPitch() * 0.8F);

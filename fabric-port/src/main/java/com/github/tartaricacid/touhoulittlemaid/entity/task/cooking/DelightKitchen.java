@@ -100,7 +100,7 @@ final class DelightKitchen implements Kitchen {
                 if (!Kitchen.use(maid, board.getBlockPos(), s -> CookingItems.same(plan.getFirst(), s), 1)) return WAIT;
                 return board.isEmpty() ? ABORT : ADDED;
             }
-            if (board.isEmpty()) return DONE;
+            if (board.isEmpty()) return CLEARED;
             if (!CookingItems.same(plan.getFirst(), board.getStoredItem())) return ABORT;
             if (!Kitchen.use(maid, board.getBlockPos(), dish.tool(), 1)) return NO_TOOL;
             return board.isEmpty() ? DONE : WAIT;

@@ -16,11 +16,14 @@ def act(client, *commands):
 def run():
     artifact = verify()
     work, port, cp = prepare_server(artifact, 'settings-')
+    common = work / 'server/config/touhoulittlemaid-liequan-common.toml'
+    common.parent.mkdir(exist_ok=True)
+    common.write_text('[maid]\nMaidWorkRange = 14\n')
     with server(work, cp, 'settings', port) as game:
         setup(game)
         with client_session(work, artifact, port, game, 'OP_CONFIG', extras=(CLOTH,), probe='SettingsProbe') as client:
             game.command('clear TlmTest', 'Removed|No items were found')
-            act(client, 'TREE user', 'OPEN empty', 'GLOBAL', 'NOSHORTCUT', 'CLOSE')
+            act(client, 'TREE user', 'RANGES 14', 'OPEN empty', 'GLOBAL', 'NOSHORTCUT', 'CLOSE')
             game.command('op TlmTest', 'Made TlmTest a server operator')
             act(client, 'TREE op', 'OPEN empty', 'GLOBAL', 'PRESS admin_shortcut', 'OP_READY', 'CHECK damage 6.0', 'CHECK_SAVE false true',
                 'CHECK maid_damage -1.0', 'CHECK maid_magic_damage 0.0',
@@ -128,13 +131,41 @@ def run():
                 'LAYOUT 480 360', 'SNAP maid_enchants_edited', 'QUERY 弹道修正', 'SHOWN correction', 'SHOWN turn_limit',
                 'SHOWN maid_correction', 'SHOWN maid_correction_rate', 'SHOWN maid_turn_limit', 'SNAP maid_correction',
                 'QUERY 极速', 'SHOWN speedy', 'SHOWN maid_speedy', 'SNAP maid_search',
+                'CLICK 全局规则', 'LAYOUT 480 360', 'SHOWN maid.maid_work_range', 'SNAP global_rules',
+                'CHECK maid.maid_work_range 14', 'BAD maid.maid_work_range 2', 'BAD maid.maid_work_range 65',
+                'EDIT maid.maid_work_range 18', 'QUERY OwnerMaxMaidNum', 'SHOWN maid.owner_max_maid_num',
+                'CHECK maid.owner_max_maid_num 2147483647', 'EDIT maid.owner_max_maid_num 23',
+                'QUERY MaidGomokuOwnerLimit', 'SHOWN maid.maid_gomoku_owner_limit', 'EDIT maid.maid_gomoku_owner_limit false',
+                'QUERY MaidMend', 'SHOWN mend_with_stored_xp', 'SHOWN mend_interval', 'SHOWN mend_min', 'SHOWN mend_max',
+                'CHECK mend_with_stored_xp true', 'CHECK mend_interval 20', 'CHECK mend_min 2', 'CHECK mend_max 4',
+                'LAYOUT 480 360', 'SNAP mending',
+                'EDIT mend_with_stored_xp false', 'BAD mend_interval 0', 'BAD mend_interval 3601', 'EDIT mend_interval 3600',
+                'BAD mend_min 0', 'BAD mend_min 65536', 'EDIT mend_min 4', 'CHECK_SAVE true false',
+                'BAD mend_max 0', 'BAD mend_max 65536', 'EDIT mend_max 7', 'EDIT mend_min 5',
+                'QUERY MaidActivity', 'SHOWN activity_work', 'SHOWN activity_play', 'SHOWN activity_interval',
+                'SHOWN activity_power_chance', 'SHOWN activity_power_min', 'SHOWN activity_power_max',
+                'SHOWN activity_favor_chance', 'SHOWN activity_favor_min', 'SHOWN activity_favor_max',
+                'LAYOUT 480 360', 'SNAP activity', 'EDIT activity_work false', 'EDIT activity_play false',
+                'CHECK activity_power_chance 10', 'CHECK activity_power_min 0.04', 'CHECK activity_power_max 0.06',
+                'CHECK activity_favor_chance 10', 'CHECK activity_favor_min 1', 'CHECK activity_favor_max 1',
+                'CHECK activity_interval 60', 'BAD activity_interval 0', 'BAD activity_interval 3601',
+                'EDIT activity_interval 1', 'CHECK activity_interval 1', 'EDIT activity_interval 3600',
+                'BAD activity_power_chance -1', 'BAD activity_power_chance 101', 'EDIT activity_power_chance 100',
+                'BAD activity_power_min 0.0', 'BAD activity_power_min 5.01', 'BAD activity_power_min 0.015',
+                'EDIT activity_power_min 0.03', 'BAD activity_power_max 0.0', 'BAD activity_power_max 5.01',
+                'BAD activity_power_max 0.015', 'EDIT activity_power_max 0.07',
+                'BAD activity_favor_chance -1', 'BAD activity_favor_chance 101', 'EDIT activity_favor_chance 0',
+                'BAD activity_favor_min 0', 'BAD activity_favor_min 385', 'EDIT activity_favor_min 2',
+                'BAD activity_favor_max 0', 'BAD activity_favor_max 385', 'EDIT activity_favor_max 9',
+                'CHECK_SAVE true false',
                 'EDIT cooking_random 0', 'SAVE_LOCAL')
             client.expect('TLM_SETTINGS msg panel.touhou_little_maid.saved')
             game.command('item replace entity TlmTest weapon.offhand with touhou_little_maid:sanae_gohei', 'Replaced a slot')
             game.command('tlm power set TlmTest 1', 'power point has changed')
-            act(client, 'OFFHAND false', 'FIELD_SNAP offhand_disabled')
+            act(client, 'RANGES 18', 'OFFHAND false', 'FIELD_SNAP offhand_disabled')
             require(entity_data_for(game, 'TlmTest', POWER) == '1.0f', 'Offhand fired after OP disabled it')
             act(client, 'ADMIN', 'CHECK gohei_offhand false', 'CHECK damage 8.5', 'CHECK magic_damage 2.25',
+                'CHECK maid.maid_work_range 18', 'CHECK maid.owner_max_maid_num 23', 'CHECK maid.maid_gomoku_owner_limit false',
                 'CHECK maid_damage 3.5', 'CHECK maid_magic_damage 1.25', 'CHECK auto_power false',
                 'CLICK 女仆御币', 'MAID_STATUS preview 2 5 3 4 8 7 30', 'CLICK 女仆附魔', 'MAID_STATUS cadence 30 27.75 25.5 23.25',
                 'CHECK maid_correction true', 'CHECK maid_speedy 0.25', 'CHECK maid_multishot 3',
@@ -154,7 +185,20 @@ def run():
             client.expect('TLM_SETTINGS msg panel.touhou_little_maid.saved')
             act(client, 'OFFHAND true', 'FIELD_SNAP offhand_enabled')
             require(entity_data_for(game, 'TlmTest', POWER) == '0.9f', 'Offhand not restored')
-            act(client, 'ADMIN', 'CHECK quick_charge 0.5', 'CHECK gohei_offhand true', 'EDIT damage 2.0', 'EDIT magic_damage 0.0', 'EDIT maid_damage -1.0', 'EDIT maid_magic_damage 0.0',
+            act(client, 'ADMIN', 'CHECK mend_interval 3600', 'CHECK mend_min 5', 'CHECK mend_max 7',
+                'CHECK activity_work false', 'CHECK activity_play false', 'CHECK activity_interval 3600',
+                'CHECK activity_power_chance 100', 'CHECK activity_power_min 0.03', 'CHECK activity_power_max 0.07',
+                'CHECK activity_favor_chance 0', 'CHECK activity_favor_min 2', 'CHECK activity_favor_max 9',
+                'EDIT mend_min 8', 'CHECK_SAVE false false', 'CLICK 定位错误', 'FOCUSED mend_min', 'EDIT mend_min 5',
+                'EDIT activity_power_min 0.08', 'CHECK_SAVE false false', 'CLICK 定位错误', 'FOCUSED activity_power_min',
+                'EDIT activity_power_min 0.03', 'EDIT activity_favor_min 10', 'CHECK_SAVE false false',
+                'CLICK 定位错误', 'FOCUSED activity_favor_min', 'EDIT activity_favor_min 2', 'CHECK_SAVE false true',
+                'CHECK quick_charge 0.5', 'CHECK gohei_offhand true', 'EDIT damage 2.0', 'EDIT magic_damage 0.0', 'EDIT maid_damage -1.0', 'EDIT maid_magic_damage 0.0',
+                'EDIT mend_interval 100', 'EDIT mend_min 6', 'EDIT mend_max 8',
+                'EDIT maid.maid_work_range 11', 'EDIT maid.owner_max_maid_num 13', 'EDIT maid.maid_gomoku_owner_limit true',
+                'EDIT activity_work true', 'EDIT activity_play true', 'EDIT activity_interval 17',
+                'EDIT activity_power_chance 50', 'EDIT activity_power_min 0.04', 'EDIT activity_power_max 0.08',
+                'EDIT activity_favor_chance 50', 'EDIT activity_favor_min 1', 'EDIT activity_favor_max 3',
                 'CHECK cooking_interval 13', 'CHECK cooking_random 5', 'EDIT cooking_interval 22', 'EDIT cooking_random 12', 'EDIT maid_large_bullets 32', 'EDIT maid_correction false',
                 'EDIT maid_correction_rate 14.25', 'EDIT maid_turn_limit 0.0',
                 'CLICK 玩家御币', 'EDIT gohei_offhand false', 'EDIT gohei_spread 15.0', 'EDIT hanetsuki_fair false')
@@ -162,15 +206,26 @@ def run():
             game.command('clear TlmTest', 'Removed|No items were found')
             act(client, 'TREE user', 'SAVE')
             client.expect('TLM_SETTINGS msg panel.touhou_little_maid.expired')
+            act(client, 'RANGES 18')
             game.command('op TlmTest', 'Made TlmTest a server operator')
             act(client, 'TREE op', 'ADMIN', 'CHECK damage 8.5', 'CHECK magic_damage 2.25', 'CHECK maid_damage 3.5',
-                'CHECK maid_magic_damage 1.25', 'CHECK maid_large_bullets 7', 'CHECK maid_correction true', 'CHECK cooking_interval 13', 'CHECK cooking_random 5', 'PRESS owners', 'BROWSE 0 1 0 0 -1 0',
+                'CHECK maid.maid_work_range 18', 'CHECK maid.owner_max_maid_num 23', 'CHECK maid.maid_gomoku_owner_limit false',
+                'CHECK maid_magic_damage 1.25', 'CHECK maid_large_bullets 7', 'CHECK maid_correction true', 'CHECK cooking_interval 13', 'CHECK cooking_random 5',
+                'CHECK mend_interval 3600', 'CHECK mend_min 5', 'CHECK mend_max 7',
+                'CHECK activity_work false', 'CHECK activity_play false', 'CHECK activity_interval 3600',
+                'CHECK activity_power_chance 100', 'CHECK activity_power_min 0.03', 'CHECK activity_power_max 0.07',
+                'CHECK activity_favor_chance 0', 'CHECK activity_favor_min 2', 'CHECK activity_favor_max 9',
+                'PRESS owners', 'BROWSE 0 1 0 0 -1 0',
                 'CLOSE', 'CHECK hats 5', 'CLOSE')
             for pack, mode in (('tank', 'tank'), ('furnace_backpack', 'furnace'), ('crafting_table_backpack', 'craft')):
                 state = {'fabric:attachments': {'touhou_little_maid:backpack': {'type': 'touhou_little_maid:' + pack}}}
                 game.command(f'data merge entity {MAID} ' + json.dumps(state), 'Modified entity data')
                 act(client, 'OPEN ' + pack, 'SNAP ' + mode, 'AUTO', 'DIALOG auto.' + mode)
     saved = tomllib.loads((work / 'server/config/touhoulittlemaid-liequan-server.toml').read_text())
+    for folder, expected in [('server', [18, 23, False]), ('op_config', [12, 2147483647, True])]:
+        common = tomllib.loads((work / folder / 'config/touhoulittlemaid-liequan-common.toml').read_text())
+        require([common['maid'][k] for k in ('MaidWorkRange', 'OwnerMaxMaidNum', 'MaidGomokuOwnerLimit')] == expected,
+                'Wrong global settings after save and deop in ' + folder)
     for key, value in {'MaidGoheiDamage': 3.5, 'MaidGoheiMagicDamage': 1.25, 'PlayerGoheiDamage': 8.5,
                        'PlayerGoheiMagicDamage': 2.25, 'PlayerGoheiIntervalTicks': 17, 'PlayerGoheiBaseBullets': 3,
                        'MaidGoheiTrajectoryCorrection': True, 'MaidGoheiCorrectionDegreesPerLevel': .375,
@@ -191,7 +246,17 @@ def run():
     require(saved['Games']['GOMOKU_MAID_Enabled'] is False and saved['Games']['GOMOKU_MAID_Experience'] == 37, 'Match settings')
     require(len(saved['DisabledTasks']) == len(saved['DisabledBaubles']) == 1, 'Catalog save')
     require(saved['Games']['HANETSUKI_FairMode'] is True, 'Fair mode reset')
-    print('PASS maid gohei and separate 11-field enchantment tab, previews, thresholds, shared search, two window sizes, cooking interval, random delay and reset, Cloth fields, four damage fields and formula, spread and fair play, live offhand toggle and reset, save, deop rejection, management and three non-overlapping automation buttons')
+    require([saved[k] for k in ('MaidMendIntervalSeconds', 'MaidMendMin', 'MaidMendMax')] == [3600, 5, 7],
+            'Mending settings did not survive readback or changed after deop')
+    require(saved['MaidMendWithStoredXp'] is False, 'Stored-XP mending toggle did not survive readback')
+    require(saved['ActivityRewards']['MaidActivityIntervalSeconds'] == 3600, 'Activity cooldown lost or changed after deop')
+    require([saved['ActivityRewards'][k] for k in ('MaidActivityWorkEnabled', 'MaidActivityPlayEnabled',
+                                                    'MaidActivityPowerChance',
+                                                    'MaidActivityPowerMin', 'MaidActivityPowerMax',
+                                                    'MaidActivityFavorChance', 'MaidActivityFavorMin',
+                                                    'MaidActivityFavorMax')] == [False, False, 100, .03, .07, 0, 2, 9],
+            'Activity reward settings did not survive readback or changed after deop')
+    print('PASS non-OP server-field filtering and personal controls, OP mending/activity bounds and precision, range-pair rejection, persisted readback, deop rejection, and existing settings coverage')
 
 
 if __name__ == '__main__':

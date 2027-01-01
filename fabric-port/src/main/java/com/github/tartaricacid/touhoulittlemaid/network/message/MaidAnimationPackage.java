@@ -34,11 +34,7 @@ public record MaidAnimationPackage(int maidId, int animationId) implements Custo
     }
 
     public static MaidAnimationPackage pickUpSnowball(EntityMaid maid) {
-        // 播放丢雪球动画之前，先禁止女仆移动
-        // 标记服务端事件
-        maid.getAnimationManager().animationId = PICK_UP_SNOWBALL;
-        maid.getAnimationManager().animationRecordTime = System.currentTimeMillis();
-        // 返回消息
+        // 动画只在客户端播放，不锁住服务端导航。
         return new MaidAnimationPackage(maid.getId(), PICK_UP_SNOWBALL);
     }
 

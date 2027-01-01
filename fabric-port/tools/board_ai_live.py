@@ -3,7 +3,7 @@ from board_smoke import (BOARD, MAID_FIRST, MOD, OPEN, OWNER, action, apply, cli
                          pair, seat, seat_id, seated, synced)
 from smoke import (MAID, TestClients, client_session, entity_data_for, prepare_entity_chunk, prepare_server,
                    require, server, verify)
-from task_smoke import TASK, exercise, reset_pos, select, tick
+from task_smoke import TASK, enable_test_rewards, exercise, reset_pos, select, tick
 
 
 def run():
@@ -13,6 +13,7 @@ def run():
     config.mkdir()
     with (config / 'touhoulittlemaid-liequan-common.toml').open('x') as f:
         f.write('[maid]\nMaidNonHomeRange = 3\n')
+    enable_test_rewards(work)
     saved = {}
     with TestClients() as clients:
         with server(work, cp, 'natural', port, clients=clients) as game:
@@ -53,6 +54,13 @@ def run():
                     require(entity_data_for(game, maid, radius) == '3', 'Wrong range')
                     uid = entity_data_for(game, maid, 'UUID')
                     mount = seat_id(game, kind)
+                    favor = '"fabric:attachments"."touhou_little_maid:stats".favorability'
+                    # EntitySit grants the original two-point seat bonus on its first 20-tick boundary.
+                    tick(game, 22)
+                    before = int(entity_data_for(game, maid, favor))
+                    require(before == 2, 'Original seat reward changed: ' + kind)
+                    tick(game, 440)
+                    require(int(entity_data_for(game, maid, favor)) == before, 'Reward while waiting: ' + kind)
                     game.command('tick unfreeze', 'The game is running normally')
                     click(guest, kind)
                     action(guest, f'DENIALS {i} 0')
@@ -60,6 +68,7 @@ def run():
                     apply(game, owner, kind, MAID_FIRST[kind])
                     result = synced(game, users, kind, True, 2 if kind == 'gomoku' else 0)
                     require(result['selection'] > 0 and not result['ended'], 'Missing normal search reply')
+                    require(int(entity_data_for(game, maid, favor)) == before + 1, 'Missing play reward: ' + kind)
                     saved[kind] = maid, uid, mount, result
                     print('LIVE', kind, uid, mount)
         with server(work, cp, 'resume', port, clients=clients) as game:
@@ -73,7 +82,7 @@ def run():
                     require(synced(game, users, kind) == board, 'Changed board after reload')
                     print('RESUME', kind, uid, mount)
         require(len(clients.players) == 2 and clients.sessions == 5, 'Unexpected identities')
-    print('PASS: range 3, owner selection, natural seats, guest denial, search replies and restart')
+    print('PASS: range 3, owner selection, natural seats, guest denial, search replies, play rewards and restart')
 
 
 if __name__ == '__main__':

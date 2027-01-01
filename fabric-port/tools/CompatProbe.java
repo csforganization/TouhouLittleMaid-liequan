@@ -51,7 +51,7 @@ public final class CompatProbe implements ClientModInitializer {
     private int jadeFrame;
     private EntityMaid farmer;
     private boolean initialInvulnerable;
-    private boolean range;
+    private boolean localControls;
     private int syncs;
     private int delay;
     private volatile boolean saved;
@@ -64,16 +64,19 @@ public final class CompatProbe implements ClientModInitializer {
         });
         AddClothConfigEvent.CALLBACK.register(event -> {
             var category = Component.translatable("entity.touhou_little_maid.maid");
-            var label = Component.translatable("config.touhou_little_maid.maid.maid_work_range");
+            var range = Component.translatable("config.touhou_little_maid.maid.maid_work_range");
+            var sound = Component.translatable("config.touhou_little_maid.maid.global_maid_sound_frequency");
+            var bubble = Component.translatable("config.touhou_little_maid.maid.global_maid_show_chat_bubble");
             if (event.getRoot().hasCategory(category)) {
                 var entries = event.getRoot().getOrCreateCategory(category).getEntries();
                 var curios = Component.translatable("config.touhou_little_maid.maid.enable_maid_curios");
                 if (entries.stream().anyMatch(e -> e instanceof AbstractConfigEntry<?> entry && entry.getFieldName().equals(curios))) {
                     throw new AssertionError("Settings offer unavailable Curios integration");
                 }
-                range = entries.stream().anyMatch(e -> e instanceof AbstractConfigEntry<?> entry
-                        && entry.getFieldName().equals(label));
-                System.out.println("TLM_COMPAT Cloth maid entries=" + entries.size() + " work range=" + range);
+                var names = entries.stream().filter(AbstractConfigEntry.class::isInstance).map(AbstractConfigEntry.class::cast)
+                        .map(AbstractConfigEntry::getFieldName).toList();
+                localControls = names.contains(sound) && names.contains(bubble) && !names.contains(range);
+                System.out.println("TLM_COMPAT Cloth maid entries=" + entries.size() + " remote local controls=" + localControls);
             }
         });
         ClientTickEvents.END_CLIENT_TICK.register(this::tick);
@@ -146,7 +149,7 @@ public final class CompatProbe implements ClientModInitializer {
                 }
                 var screen = ModMenu.getConfigScreen("touhoulittlemaid-liequan", null);
                 String name = ModMenu.MODS.get("touhoulittlemaid-liequan").getTranslatedName();
-                if (screen == null || !range || !name.equals("车万女仆：洌泉") || !screen.getTitle().getString().equals(name)) {
+                if (screen == null || !localControls || !name.equals("车万女仆：洌泉") || !screen.getTitle().getString().equals(name)) {
                     throw new AssertionError("Mod Menu did not return the maid Cloth settings");
                 }
                 System.out.println("TLM_COMPAT Cloth screen=" + screen.getClass().getName() + " title=" + name);
@@ -307,7 +310,7 @@ public final class CompatProbe implements ClientModInitializer {
         System.out.println("TLM_COMPAT JEI visible=" + ids.size() + " sync=" + ClientRecipeEvent.ALTAR_RECIPES.size()
                 + " stations=" + stations);
         var synced = ClientRecipeEvent.ALTAR_RECIPES.stream().map(h -> h.id().identifier().toString()).collect(Collectors.toSet());
-        if (recipes.size() != (reloaded ? 57 : 54) || !ids.equals(synced) || ids.contains(RELOAD_ONLY) != reloaded
+        if (recipes.size() != (reloaded ? 58 : 55) || !ids.equals(synced) || ids.contains(RELOAD_ONLY) != reloaded
                 || !ids.containsAll(Set.of("touhou_little_maid:reborn_maid", "touhou_little_maid:spawn_box",
                 "touhou_little_maid:altar_recipe/furnace_backpack", "touhou_little_maid:altar_recipe/tank_backpack",
                 CAMERA))

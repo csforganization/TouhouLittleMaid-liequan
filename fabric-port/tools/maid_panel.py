@@ -22,17 +22,51 @@ def run():
                              'Tags:["tlm_test"],Owner:[I;0,0,0,874],MaidInventory:{stacks:[{id:"minecraft:diamond",count:7}]}}',
                              'Summoned new')
                 request(client, 'tlm admin')
-                for button in ('玩家御币', '允许副手使用御币', '玩家御币 · 普通伤害', '+1', '返回',
+                for button in ('全局规则', '女仆工作范围', '+1', '返回', '返回',
+                               '玩家御币', '允许副手使用御币', '玩家御币 · 普通伤害', '+1', '返回',
                                '玩家御币 · 法术伤害', '-1', '返回', '随机散布', '-1', '返回', '返回',
                                '对局设置与奖励', '下一页', '羽球公平对战', '返回',
                                '玩法设置', '全服 P 点上限', '-1', '返回', '全服 P 点上限', '+1', '确认操作',
                                '烹饪动作间隔', '+1', '返回', '烹饪随机加时', '-1', '返回',
-                               '女仆使用嬗变饭袋', '返回', '女仆附魔', '快速装填', '-1', '+0.1', '返回', '末影终结者',
+                               '女仆使用嬗变饭袋', '使用存量经验修补',
+                               '存量修补间隔（秒）', '+1', '返回', '单次修补耐久下限', '+1', '返回',
+                               '单次修补耐久上限', '+1', '返回', '下一页', '工作奖励', '游戏奖励',
+                               '工作与游戏奖励间隔（秒）', '+10', '返回',
+                               '掉落 P 点概率（%）', '+1', '返回',
+                               '每次掉落 P 点下限', '+0.01', '返回', '每次掉落 P 点上限', '+0.01', '返回',
+                               '增加好感度概率（%）', '+1', '返回', '每次增加好感度上限', '+1', '返回',
+                               '每次增加好感度下限', '+1', '返回'):
+                    request(client, 'PANEL ' + button)
+                request(client, 'PANEL 上一页')
+                request(client, 'PANEL 单次修补耐久下限')
+                for _ in range(2):
+                    request(client, 'PANEL +1')
+                request(client, 'PANEL +1', 'panel.touhou_little_maid.op.activity_bounds')
+                request(client, 'PANEL 返回')
+                request(client, 'PANEL 下一页')
+                request(client, 'PANEL 每次掉落 P 点下限')
+                for _ in range(2):
+                    request(client, 'PANEL +0.01')
+                request(client, 'PANEL +0.01', 'panel.touhou_little_maid.op.activity_bounds')
+                request(client, 'PANEL 返回')
+                request(client, 'PANEL 每次增加好感度下限')
+                request(client, 'PANEL +1', 'panel.touhou_little_maid.op.activity_bounds')
+                request(client, 'PANEL 返回')
+                request(client, 'PANEL 返回')
+                for button in ('女仆附魔', '快速装填', '-1', '+0.1', '返回', '末影终结者',
                                '下一页', '允许弹道修正附魔生效', '弹道修正 · 每级每刻转角', '+0.01', '返回',
                                '弹道修正 · 累计转角上限', '-1', '返回', '返回', '女仆御币',
                                '小群弹数', '-1', '返回', '大群弹数', '-10', '返回', '射击间隔', '+1', '返回',
-                               '下一页', '女仆御币 · 普通伤害', '+1', '返回', '女仆御币 · 法术伤害', '+1', '返回', '返回',
-                               '女仆管理', '钻石', '删除物品', '确认操作'):
+                               '下一页', '女仆御币 · 普通伤害', '+1', '返回', '女仆御币 · 法术伤害', '+1', '返回', '返回'):
+                    request(client, 'PANEL ' + button)
+                request(client, 'PANEL 玩法设置')
+                request(client, 'PANEL 存量修补间隔（秒）')
+                game.command('deop TlmTest', 'Made TlmTest no longer a server operator')
+                request(client, 'PANEL +1', 'panel.touhou_little_maid.expired')
+                game.command('op TlmTest', 'Made TlmTest a server operator')
+                request(client, 'TREE op')
+                request(client, 'tlm admin')
+                for button in ('女仆管理', '钻石', '删除物品', '确认操作'):
                     request(client, 'PANEL ' + button)
                 require('diamond' not in entity_data(game, 'MaidInventory.stacks'), 'Stack survived deletion')
                 request(client, 'PANEL 召回为照片')
@@ -54,6 +88,8 @@ def run():
                 request(client, 'PANEL 登记旧载体')
                 request(client, 'PANEL 确认操作', 'panel.touhou_little_maid.result.changed')
         settings = work / 'server/config/touhoulittlemaid-liequan-server.toml'
+        common = tomllib.loads(settings.with_name('touhoulittlemaid-liequan-common.toml').read_text())
+        require(common['maid']['MaidWorkRange'] == 13, 'No-Cloth global rule not persisted on server')
         saved = tomllib.loads(settings.read_text())
         require([saved[k] for k in ('PlayerGoheiDamage', 'PlayerGoheiMagicDamage', 'MaidGoheiDamage', 'MaidGoheiMagicDamage')]
                 == [7, 3, 0, 1], 'Damage settings not saved')
@@ -70,7 +106,17 @@ def run():
         require(saved['AllowMaidLunchBag'] is False and saved['AllowPlayerGoheiOffhand'] is False, 'Config not persisted')
         require(saved['PlayerGoheiSpreadDegrees'] == 0.0 and saved['Games']['HANETSUKI_FairMode'] is False,
                 'Spread or fair mode not persisted')
-    print('PASS admin panel, cooking settings, spread and fair mode, config save, real buttons, deletion, deop in confirmation, recall, purge and invalid old photo')
+        require([saved[k] for k in ('MaidMendIntervalSeconds', 'MaidMendMin', 'MaidMendMax')] == [21, 5, 5],
+                'No-Cloth mending fallback did not persist or reject invalid range')
+        require(saved['MaidMendWithStoredXp'] is False, 'No-Cloth mending toggle was not persisted')
+        require(saved['ActivityRewards']['MaidActivityIntervalSeconds'] == 70, 'No-Cloth activity cooldown not saved')
+        require([saved['ActivityRewards'][k] for k in ('MaidActivityWorkEnabled', 'MaidActivityPlayEnabled',
+                                                        'MaidActivityPowerChance',
+                                                        'MaidActivityPowerMin', 'MaidActivityPowerMax',
+                                                        'MaidActivityFavorChance', 'MaidActivityFavorMin',
+                                                        'MaidActivityFavorMax')] == [False, False, 11, .07, .07, 11, 2, 2],
+                'No-Cloth activity fallback did not persist or reject invalid range')
+    print('PASS admin panel, no-Cloth repair/activity persistence and bounds, deop rejection, cooking settings, spread, fair mode, deletion, recall and invalid old photo')
 
 
 if __name__ == '__main__':

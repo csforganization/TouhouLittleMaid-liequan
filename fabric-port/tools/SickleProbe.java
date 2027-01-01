@@ -1,6 +1,7 @@
 package dev.liequan.smoke;
 
 import com.github.tartaricacid.touhoulittlemaid.compat.kaleidoscope.crop.SickleHarvest;
+import com.github.tartaricacid.touhoulittlemaid.config.ServerConfig;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.MaidSchedule;
 import com.github.tartaricacid.touhoulittlemaid.entity.backpack.BackpackManager;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
@@ -69,6 +70,7 @@ public final class SickleProbe implements DedicatedServerModInitializer {
     private static EntityMaid farm(ServerLevel level) {
         var maid = new EntityMaid(level);
         maid.snapTo(8.5, 80, 8.5, 0, 0);
+        maid.setTame(true, false);
         maid.setOwnerReference(EntityReference.of(new UUID(0, 28478)));
         maid.setMaidBackpackType(BackpackManager.findBackpack(new ItemStack(InitItems.MAID_BACKPACK_BIG)).orElseThrow());
         maid.setSchedule(MaidSchedule.ALL);
@@ -171,6 +173,8 @@ public final class SickleProbe implements DedicatedServerModInitializer {
     }
 
     private static void start(ServerLevel level) {
+        ServerConfig.ACTIVITY_POWER_CHANCE.set(0);
+        ServerConfig.ACTIVITY_FAVOR_CHANCE.set(100);
         var a = farm(level);
         ItemsUtil.setStackInSlot(a.getMaidInv(), 0, sickle());
         var oldDrop = new ItemEntity(level, 8.5, 80.2, 8.5, new ItemStack(Items.DIAMOND));
@@ -256,6 +260,7 @@ public final class SickleProbe implements DedicatedServerModInitializer {
         System.out.println("SICKLE auto harvested=" + wheat(worker) + " damage=" + worker.getMainHandItem().getDamageValue()
                 + " loose=" + drops.stream().map(ItemEntity::getItem).toList());
         check(wheat(worker) == 25 && worker.getMainHandItem().getDamageValue() == 1 && drops.isEmpty(), "farm schedule");
+        check(worker.getFavorability() == 1, "one work reward per sweep in home mode");
         for (var p : BlockPos.betweenClosed(FIELD.offset(-2, 0, -2), FIELD.offset(2, 0, 2)))
             check(level.getBlockState(p).is(Blocks.WHEAT) && level.getBlockState(p).getValue(CropBlock.AGE) < 7, "replant " + p);
         worker.discard();
@@ -274,6 +279,7 @@ public final class SickleProbe implements DedicatedServerModInitializer {
                 + " wear=" + worker.getOffhandItem().getDamageValue() + " hand=" + worker.getMainHandItem());
         check(worker.swingingArm == InteractionHand.OFF_HAND && worker.getOffhandItem().getDamageValue() == 1
                 && worker.getMainHandItem().is(Items.IRON_HOE) && wheat(worker) == 25, "offhand follow schedule");
+        check(worker.getFavorability() == 1, "one work reward per offhand sweep in follow mode");
         worker.discard();
     }
 

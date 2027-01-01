@@ -1,7 +1,7 @@
 package com.github.tartaricacid.touhoulittlemaid.item;
 
-import com.github.tartaricacid.touhoulittlemaid.config.subconfig.MiscConfig;
 import com.github.tartaricacid.touhoulittlemaid.init.InitBlocks;
+import com.github.tartaricacid.touhoulittlemaid.network.message.SyncMaidRangesPackage;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -27,7 +27,7 @@ public class ItemScarecrow extends BlockItem {
     @Override
     public void appendHoverText(ItemStack stack, Item.TooltipContext context, TooltipDisplay display,
                                 Consumer<Component> tooltip, TooltipFlag flag) {
-        int range = MiscConfig.SCARECROW_RANGE.get();
+        int range = SyncMaidRangesPackage.display().scarecrow();
         tooltip.accept(Component
                 .translatable("tooltips.touhou_little_maid.scarecrow.desc", range, range)
                 .withStyle(ChatFormatting.GRAY)

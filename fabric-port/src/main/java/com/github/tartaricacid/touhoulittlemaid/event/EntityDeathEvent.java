@@ -1,5 +1,7 @@
 package com.github.tartaricacid.touhoulittlemaid.event;
 
+import com.github.tartaricacid.touhoulittlemaid.api.MaidActivityRewards;
+import com.github.tartaricacid.touhoulittlemaid.api.task.IAttackTask;
 import com.github.tartaricacid.touhoulittlemaid.config.subconfig.MiscConfig;
 import com.github.tartaricacid.touhoulittlemaid.data.PowerAttachment;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
@@ -16,6 +18,9 @@ public class EntityDeathEvent {
             Entity causingEntity = damageSource.getEntity();
             if (causingEntity instanceof EntityMaid maid) {
                 maid.getKillRecordManager().onTargetDeath(maid, target);
+                if (maid.getTask() instanceof IAttackTask && target != maid && !maid.isAlliedTo(target)) {
+                    MaidActivityRewards.onWork(maid);
+                }
             }
         });
     }

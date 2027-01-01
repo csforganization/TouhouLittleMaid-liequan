@@ -15,6 +15,7 @@ import com.github.tartaricacid.touhoulittlemaid.client.gui.admin.MaidBrowserScre
 import com.github.tartaricacid.touhoulittlemaid.network.message.ChefCatalogPackage;
 import com.github.tartaricacid.touhoulittlemaid.network.message.MaidBrowserAction;
 import com.github.tartaricacid.touhoulittlemaid.network.message.MaidBrowserPackage;
+import com.github.tartaricacid.touhoulittlemaid.network.message.SyncMaidRangesPackage;
 import com.github.tartaricacid.touhoulittlemaid.client.gui.entity.maid.AbstractMaidContainerGui;
 import com.github.tartaricacid.touhoulittlemaid.client.gui.item.ChefHatScreen;
 import com.github.tartaricacid.touhoulittlemaid.client.gui.widget.button.MaidSideTabButton;
@@ -112,12 +113,23 @@ public class SettingsProbe implements ClientModInitializer {
     }
 
     private static AbstractConfigEntry<?> entry(AbstractConfigScreen config, String key) {
+        if (key.startsWith("maid.") || key.startsWith("chair.") || key.startsWith("misc.") || key.startsWith("global_ai.")) {
+            var global = translatedEntry(config, "config.touhou_little_maid." + key);
+            if (global == null) throw new AssertionError("Missing global rule " + key);
+            return global;
+        }
         var entries = config.getCategorizedEntries().values().stream().flatMap(java.util.List::stream).toList();
         // Some player and maid enchantments have the same translated label.
         var exact = entries.stream().filter(e -> e.getFieldName().equals(text(key))).findFirst();
         if (exact.isPresent()) return exact.get();
         return entries.stream().filter(e -> e.getFieldName().getString().equals(text(key).getString())).findFirst().orElseThrow(
                 () -> new AssertionError("Missing " + key + " in " + entries.stream().limit(24).map(e -> e.getFieldName().getString()).toList()));
+    }
+
+    private static AbstractConfigEntry<?> translatedEntry(AbstractConfigScreen config, String key) {
+        return config.getCategorizedEntries().values().stream().flatMap(java.util.List::stream)
+                .filter(e -> e.getFieldName().equals(net.minecraft.network.chat.Component.translatable(key)))
+                .findFirst().orElse(null);
     }
 
     private static void dialogButtons(ContainerEventHandler parent, java.util.List<Button> buttons) {
@@ -481,6 +493,11 @@ public class SettingsProbe implements ClientModInitializer {
                 var tree = mc.player.connection.getCommands().getRoot();
                 if (tree.getChild("help") == null || (tree.getChild("tlm") != null) != args[1].equals("op")) return;
             }
+            case "RANGES" -> {
+                var expected = new SyncMaidRangesPackage(Integer.parseInt(args[1]), 6, 6, 48);
+                if (!SyncMaidRangesPackage.display().equals(expected)) return;
+                if (SyncMaidRangesPackage.configured().work() != 12) throw new AssertionError("Local range overwritten");
+            }
             case "ADMIN" -> {
                 if (screen != null) return;
                 mc.player.connection.sendCommand("tlm admin");
@@ -686,7 +703,7 @@ public class SettingsProbe implements ClientModInitializer {
                             throw new AssertionError("Overlap " + a.getMessage() + " " + b.getMessage());
                     }
                 }
-                if (adminTabs > 0 && adminTabs != 8) throw new AssertionError("Admin tabs " + adminTabs);
+                if (adminTabs > 0 && adminTabs != 9) throw new AssertionError("Admin tabs " + adminTabs);
                 System.out.println("TLM_GRID " + screen.width + "x" + screen.height + " widgets=" + widgets.size());
             }
             case "DETAIL_SCROLL" -> {
@@ -1208,6 +1225,43 @@ public class SettingsProbe implements ClientModInitializer {
                 } else if (cmd.equals("NOSHORTCUT")) {
                     if (config.getCategorizedEntries().values().stream().flatMap(java.util.List::stream)
                             .anyMatch(e -> e.getFieldName().getString().equals(text("admin_shortcut").getString()))) throw new AssertionError("OP shortcut exposed");
+                    long notices = config.getCategorizedEntries().values().stream().flatMap(java.util.List::stream)
+                            .filter(e -> e instanceof me.shedaniel.clothconfig2.gui.entries.TextListEntry
+                                    && field(e, "text").equals(net.minecraft.network.chat.Component.translatable(
+                                    "config.touhou_little_maid.local_settings_notice"))).count();
+                    if (notices != 2) {
+                        throw new AssertionError("Expected local versus server notice in maid and AI settings, got " + notices);
+                    }
+                    var sound = translatedEntry(config, "config.touhou_little_maid.maid.global_maid_sound_frequency");
+                    var bubble = translatedEntry(config, "config.touhou_little_maid.maid.global_maid_show_chat_bubble");
+                    if (sound == null || bubble == null || !(bubble.getValue() instanceof Boolean)
+                            || bubble.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+                            .noneMatch(button -> button.active && button.visible)) {
+                        throw new AssertionError("Connected non-OP lost editable personal maid settings");
+                    }
+                    boolean before = (Boolean) bubble.getValue();
+                    boolean wasEdited = config.isEdited();
+                    var toggle = bubble.children().stream().filter(Button.class::isInstance).map(Button.class::cast)
+                            .filter(button -> button.active && button.visible).findFirst().orElseThrow();
+                    click(toggle);
+                    if (bubble.getValue().equals(before)) throw new AssertionError("Personal maid setting did not respond");
+                    click(toggle);
+                    if (!bubble.getValue().equals(before) || bubble.isEdited() || config.isEdited() != wasEdited) {
+                        throw new AssertionError("Personal maid setting not restored: " + before
+                                + "/" + bubble.getValue() + " edited " + wasEdited + "/" + config.isEdited());
+                    }
+                    if (translatedEntry(config, "config.touhou_little_maid.maid.maid_work_range") != null
+                            || translatedEntry(config, "config.touhou_little_maid.maid.enable_maid_curios") != null) {
+                        throw new AssertionError("Connected non-OP can see server maid settings");
+                    }
+                    var serverFields = java.util.List.of("mend_with_stored_xp", "mend_interval", "mend_min", "mend_max",
+                            "activity_work", "activity_play", "activity_interval", "activity_power_chance",
+                            "activity_power_min", "activity_power_max", "activity_favor_chance",
+                            "activity_favor_min", "activity_favor_max");
+                    if (config.getCategorizedEntries().values().stream().flatMap(java.util.List::stream)
+                            .anyMatch(e -> serverFields.stream().anyMatch(key -> e.getFieldName().equals(text(key))))) {
+                        throw new AssertionError("Connected non-OP can see server repair or activity reward settings");
+                    }
                 } else {
                     var e = entry(config, args[1]);
                     if (args[0].equals("PRESS") || args[0].equals("EDIT") && e.getValue() instanceof Boolean) {

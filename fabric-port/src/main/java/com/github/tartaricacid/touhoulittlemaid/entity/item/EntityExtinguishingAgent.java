@@ -1,6 +1,8 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.item;
 
 
+import com.github.tartaricacid.touhoulittlemaid.api.MaidActivityRewards;
+import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.util.IdentifierUtil;
 import com.google.common.collect.Lists;
 import net.minecraft.core.BlockPos;
@@ -25,6 +27,7 @@ import net.minecraft.world.phys.AABB;
 import net.minecraft.world.phys.Vec3;
 
 import java.util.List;
+import java.util.UUID;
 
 public class EntityExtinguishingAgent extends Entity {
     public static final Identifier ENTITY_ID = IdentifierUtil.modLoc("extinguishing_agent");
@@ -42,6 +45,7 @@ public class EntityExtinguishingAgent extends Entity {
     private static final int REMOVE_FIRE_AGE = 5;
 
     private List<Monster> cacheFireImmuneMonster = Lists.newArrayList();
+    private UUID worker;
 
     public EntityExtinguishingAgent(EntityType<?> entityTypeIn, Level level) {
         super(entityTypeIn, level);
@@ -52,6 +56,11 @@ public class EntityExtinguishingAgent extends Entity {
         this.setPos(position.x, position.y, position.z);
     }
 
+    public EntityExtinguishingAgent(ServerLevel level, Vec3 position, EntityMaid worker) {
+        this(level, position);
+        this.worker = worker.getUUID();
+    }
+
     @Override
     public void baseTick() {
         super.baseTick();
@@ -59,9 +68,12 @@ public class EntityExtinguishingAgent extends Entity {
             this.discard();
             return;
         }
-        if (tickCount == REMOVE_FIRE_AGE) {
-            this.removeBlockFire();
-            this.removeEntityFire();
+        if (tickCount == REMOVE_FIRE_AGE && level instanceof ServerLevel server) {
+            boolean extinguished = this.removeBlockFire();
+            extinguished |= this.removeEntityFire();
+            if (extinguished && worker != null && server.getEntity(worker) instanceof EntityMaid maid) {
+                MaidActivityRewards.onWork(maid);
+            }
         }
         this.damageFireImmuneMonster();
         if (level.isClientSide()) {
@@ -104,16 +116,19 @@ public class EntityExtinguishingAgent extends Entity {
         });
     }
 
-    private void removeEntityFire() {
+    private boolean removeEntityFire() {
         AABB aabb = this.getBoundingBox().inflate(2, 1, 2);
         List<LivingEntity> list = level.getEntitiesOfClass(LivingEntity.class, aabb);
         this.cacheFireImmuneMonster = level.getEntitiesOfClass(Monster.class, aabb, Entity::fireImmune);
+        boolean extinguished = false;
         for (LivingEntity entity : list) {
+            extinguished |= entity.isAlive() && entity.isOnFire();
             entity.clearFire();
         }
+        return extinguished;
     }
 
-    private void removeBlockFire() {
+    private boolean removeBlockFire() {
         int hRange = 2;
         int vRange = 1;
 
@@ -121,11 +136,13 @@ public class EntityExtinguishingAgent extends Entity {
         BlockPos minPos = center.offset(-hRange, -vRange, -hRange);
         BlockPos maxPos = center.offset(hRange, vRange, hRange);
 
+        boolean extinguished = false;
         for (BlockPos pos : BlockPos.betweenClosed(minPos, maxPos)) {
             if (level.getBlockState(pos).is(Blocks.FIRE)) {
-                level.removeBlock(pos, false);
+                extinguished |= level.removeBlock(pos, false);
             }
         }
+        return extinguished;
     }
 
     @Override

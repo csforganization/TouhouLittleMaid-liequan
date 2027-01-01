@@ -22,6 +22,7 @@ import com.github.tartaricacid.touhoulittlemaid.entity.chatbubble.RandomEmoji;
 import com.github.tartaricacid.touhoulittlemaid.event.*;
 import com.github.tartaricacid.touhoulittlemaid.event.maid.*;
 import com.github.tartaricacid.touhoulittlemaid.init.registry.*;
+import com.github.tartaricacid.touhoulittlemaid.network.message.SyncMaidRangesPackage;
 import com.github.tartaricacid.touhoulittlemaid.world.backups.MaidBackupsManager;
 import fuzs.forgeconfigapiport.fabric.api.v5.ConfigRegistry;
 import fuzs.forgeconfigapiport.fabric.api.v5.ModConfigEvents;
@@ -34,6 +35,7 @@ import net.fabricmc.fabric.api.event.lifecycle.v1.ServerLifecycleEvents;
 import net.fabricmc.fabric.api.event.player.UseEntityCallback;
 import net.fabricmc.fabric.api.event.player.UseItemCallback;
 import net.fabricmc.fabric.api.networking.v1.EntityTrackingEvents;
+import net.fabricmc.fabric.api.networking.v1.ServerPlayConnectionEvents;
 import net.fabricmc.fabric.api.util.EventResult;
 import net.fabricmc.loader.api.FabricLoader;
 import net.minecraft.resources.Identifier;
@@ -92,11 +94,14 @@ public class TouhouLittleMaidFabric implements ModInitializer {
         ServerLifecycleEvents.SERVER_STARTED.register(EnterServerEvent::onPowerLimitChanged);
         ServerLifecycleEvents.SERVER_STOPPING.register(server -> MaidBackupsManager.awaitPendingBackups());
         ModConfigEvents.loading(TouhouLittleMaid.FABRIC_ID).register(ServerConfig::onLoading);
+        ServerPlayConnectionEvents.JOIN.register((handler, sender, server) -> SyncMaidRangesPackage.configured().send(handler.player));
         ModConfigEvents.reloading(TouhouLittleMaid.FABRIC_ID).register(config -> {
-            if (config.getType() != ModConfig.Type.SERVER) return;
             MinecraftServer current = getServer();
-            if (current != null && current.isRunning()) {
+            if (current == null || !current.isRunning()) return;
+            if (config.getType() == ModConfig.Type.SERVER) {
                 current.execute(() -> EnterServerEvent.onPowerLimitChanged(current));
+            } else if (config.getType() == ModConfig.Type.COMMON) {
+                current.execute(() -> current.getPlayerList().getPlayers().forEach(SyncMaidRangesPackage.configured()::send));
             }
         });
 

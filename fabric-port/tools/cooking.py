@@ -17,7 +17,7 @@ def interrupt(game):
 
 
 def finish(game):
-    game.command('tick sprint 680', 'Sprint completed')
+    game.command('tick sprint 1280', 'Sprint completed')
     game.command('tlm_cook_status', 'TLM_PROBE PASS')
     for ticks in (1, 3, 7, 13, 17, 30):
         require(game.command('tlm_cook_hold', r'TLM_PROBE (PASS|FAIL).*')[1] == 'PASS', 'Full warning or vessels changed')

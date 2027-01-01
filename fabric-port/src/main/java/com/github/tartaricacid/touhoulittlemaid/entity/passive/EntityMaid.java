@@ -388,6 +388,8 @@ public class EntityMaid extends MaidManagerHost implements IEntity, CrossbowAtta
             if (serverLevel.getGameTime() % interval == offset) {
                 MaidBackupsManager.save(serverLevel.getServer(), this);
             }
+        } else {
+            animationManager.tickClient();
         }
     }
 
@@ -423,6 +425,7 @@ public class EntityMaid extends MaidManagerHost implements IEntity, CrossbowAtta
         this.getNavigationManager().tick();
 
         if (!level.isClientSide()) {
+            this.itemManager.mendEquipment();
             this.chatBubbleManager.tick();
             this.favorabilityManager.tick();
             this.taskManager.tick();

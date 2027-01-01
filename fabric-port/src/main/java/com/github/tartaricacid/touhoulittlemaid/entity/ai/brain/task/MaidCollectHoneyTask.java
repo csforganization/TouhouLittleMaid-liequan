@@ -135,7 +135,7 @@ public class MaidCollectHoneyTask extends MaidChoreTask {
     }
 
     private void collected(EntityMaid maid) {
-        afterAction();
+        afterAction(maid);
         setNextCheckTickCount(maid.getRandom().nextIntBetweenInclusive(11, 20));
     }
 

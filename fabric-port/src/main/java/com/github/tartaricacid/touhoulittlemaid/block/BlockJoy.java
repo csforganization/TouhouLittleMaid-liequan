@@ -1,5 +1,7 @@
 package com.github.tartaricacid.touhoulittlemaid.block;
 
+import com.github.tartaricacid.touhoulittlemaid.api.MaidActivityRewards;
+import com.github.tartaricacid.touhoulittlemaid.api.block.IBoardGameBlock;
 import com.github.tartaricacid.touhoulittlemaid.blockentity.BlockEntityJoy;
 import com.github.tartaricacid.touhoulittlemaid.entity.item.EntitySit;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
@@ -112,6 +114,8 @@ public abstract class BlockJoy extends BaseEntityBlock {
         if (maid.startRiding(newSitEntity)) {
             joy.setSitId(newSitEntity.getUUID());
             joy.setChanged();
+            // 书架、电脑和键盘只在开始使用时计一次。棋盘等实际落子时再算。
+            if (!(this instanceof IBoardGameBlock)) MaidActivityRewards.onPlay(maid);
         } else {
             newSitEntity.discard();
         }

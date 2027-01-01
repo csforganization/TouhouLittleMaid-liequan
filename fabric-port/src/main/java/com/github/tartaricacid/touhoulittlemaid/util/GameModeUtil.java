@@ -19,28 +19,19 @@ import javax.annotation.Nullable;
  * </ul>
  */
 public class GameModeUtil {
-    /**
-     * 能否编辑站点信息
-     *
-     * @param player
-     * @return
-     */
-    @SuppressWarnings("all")
+    /** 设置由本地房主或当前仍在 OP 名单中且有二级权限的玩家管理。不要信任客户端或代执行命令的权限。 */
+    public static boolean canEditServerSettings(@Nullable Player player) {
+        if (player == null) return false;
+        MinecraftServer server = player.level().getServer();
+        if (server == null) return false;
+        if (server.isSingleplayer() && isHostPlayer(server, player)) return true;
+        return server.getPlayerList().getOps().get(player.nameAndId()) != null
+                && player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER);
+    }
+
     public static boolean canEditSite(@Nullable Player player) {
-        if (player == null) {
-            return false;
-        }
-        if (GameModeUtil.isSinglePlayer(player)) {
-            // 如果是单人模式
-            return true;
-        } else if (GameModeUtil.isLanHost(player)) {
-            // 如果是局域网联机，且玩家是房主
-            return true;
-        } else if (GameModeUtil.isDedicatedServer(player) && player.permissions().hasPermission(Permissions.COMMANDS_GAMEMASTER)) {
-            // 如果是服务器玩家，且拥有 OP2 权限
-            return true;
-        }
-        return false;
+        // 局域网站点仍仅由房主管理。
+        return player != null && !isLanClient(player) && canEditServerSettings(player);
     }
 
     /**

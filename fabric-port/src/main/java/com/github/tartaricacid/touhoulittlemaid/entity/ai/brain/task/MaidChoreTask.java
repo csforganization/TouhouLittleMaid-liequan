@@ -1,5 +1,6 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task;
 
+import com.github.tartaricacid.touhoulittlemaid.api.MaidActivityRewards;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.WorkHand;
 import com.github.tartaricacid.touhoulittlemaid.util.MaidInteraction;
@@ -41,7 +42,8 @@ public abstract class MaidChoreTask extends MaidHandTask {
                 && maid.isWithinHome(target.blockPosition()) && MaidInteraction.visible(maid, target);
     }
 
-    protected final void afterAction() {
+    protected final void afterAction(EntityMaid maid) {
+        MaidActivityRewards.onWork(maid);
         continuing = true;
     }
 

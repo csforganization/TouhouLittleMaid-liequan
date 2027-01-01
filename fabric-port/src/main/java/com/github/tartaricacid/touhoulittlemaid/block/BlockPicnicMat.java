@@ -8,14 +8,14 @@ import com.github.tartaricacid.touhoulittlemaid.blockentity.BlockEntityPicnicMat
 import com.github.tartaricacid.touhoulittlemaid.entity.favorability.Type;
 import com.github.tartaricacid.touhoulittlemaid.entity.item.EntitySit;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
-import com.github.tartaricacid.touhoulittlemaid.util.MaidInteraction;
-import com.github.tartaricacid.touhoulittlemaid.init.InitBlocks;
 import com.github.tartaricacid.touhoulittlemaid.init.InitItems;
 import com.github.tartaricacid.touhoulittlemaid.inventory.handler.PicnicBasketItemHandler;
+import com.github.tartaricacid.touhoulittlemaid.util.MaidInteraction;
 import net.fabricmc.fabric.api.transfer.v1.item.ItemVariant;
 import net.fabricmc.fabric.api.transfer.v1.transaction.Transaction;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.Direction;
+import net.minecraft.core.component.DataComponentType;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.Identifier;
@@ -49,12 +49,17 @@ import net.minecraft.world.phys.shapes.CollisionContext;
 import net.minecraft.world.phys.shapes.VoxelShape;
 
 import javax.annotation.Nullable;
+import java.util.List;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 
 public class BlockPicnicMat extends Block implements EntityBlock, IBlockExploded {
     public static final EnumProperty<PicnicMatPart> PART = EnumProperty.create("part", PicnicMatPart.class);
     public static final EnumProperty<Direction> FACING = BlockStateProperties.HORIZONTAL_FACING;
     public static final VoxelShape AABB = Block.box(0, 0, 0, 16, 1, 16);
+    private static final List<DataComponentType<?>> BASKET_LABELS = List.of(
+            DataComponents.CUSTOM_NAME, DataComponents.ITEM_NAME, DataComponents.LORE,
+            DataComponents.CUSTOM_DATA, DataComponents.CUSTOM_MODEL_DATA, DataComponents.ITEM_MODEL);
 
     public BlockPicnicMat(Identifier id) {
         super(BlockBehaviour.Properties.of()
@@ -280,31 +285,49 @@ public class BlockPicnicMat extends Block implements EntityBlock, IBlockExploded
         return null;
     }
 
+    // 凋灵近身破坏逐块调用 destroyBlock。只在中心确实被拆掉后收垫，查询战利品不应改变世界。
+    public boolean destroyByWither(ServerLevel world, BlockPos pos, boolean drop, BooleanSupplier destroy) {
+        var mat = center(world, pos);
+        if (mat == null || mat.isRemoved()) {
+            return destroy.getAsBoolean();
+        }
+        boolean removed = destroy.getAsBoolean();
+        if (removed && mat.isRemoved() && world.getBlockState(pos).isAir()) {
+            // 数据包提供了掉落表时，即使本次没有抽中物品，也尊重它的结果。
+            boolean customLoot = getLootTable().flatMap(world.getServer().reloadableRegistries().lookup()::get).isPresent();
+            removeMat(world, mat, drop && !customLoot);
+        }
+        return removed;
+    }
+
     private static void handlePicnicMatRemove(Level world, BlockPos pos) {
-        if (!(world instanceof ServerLevel serverLevel)) {
-            return;
+        if (world instanceof ServerLevel server && world.getBlockEntity(pos) instanceof BlockEntityPicnicMat part) {
+            var mat = center(server, part.getCenterPos());
+            if (mat != null) removeMat(server, mat, true);
         }
-        if (!(world.getBlockEntity(pos) instanceof BlockEntityPicnicMat picnicMat)) {
-            return;
-        }
+    }
 
-        BlockPos centerPos = picnicMat.getCenterPos();
-        var picnicMatCenter = center(world, centerPos);
-        if (picnicMatCenter != null) {
+    private static void removeMat(ServerLevel world, BlockEntityPicnicMat mat, boolean dropBasket) {
+        BlockPos centerPos = mat.getBlockPos();
+        if (dropBasket) {
             ItemStack stack = InitItems.PICNIC_BASKET.getDefaultInstance();
-            stack.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(picnicMatCenter.getHandler().copyToList()));
-            popResource(world, centerPos, stack);
-
-            for (UUID uuid : picnicMatCenter.getSitIds()) {
-                if (uuid.equals(Util.NIL_UUID)) {
-                    continue;
-                }
-                Entity entity = serverLevel.getEntity(uuid);
-                if (entity instanceof EntitySit seat && centerPos.equals(seat.getAssociatedBlockPos())) {
-                    entity.discard();
-                }
+            // 中心方块还可能留有铺开时的 CONTAINER。只还原篮子的标识和外观，食物按当前格位结算。
+            var components = mat.components();
+            for (var type : BASKET_LABELS) {
+                if (components.has(type)) stack.copyFrom(type, components);
             }
-        } else return;
+            stack.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(mat.getHandler().copyToList()));
+            popResource(world, centerPos, stack);
+        }
+        for (UUID uuid : mat.getSitIds()) {
+            if (uuid.equals(Util.NIL_UUID)) {
+                continue;
+            }
+            Entity entity = world.getEntity(uuid);
+            if (entity instanceof EntitySit seat && centerPos.equals(seat.getAssociatedBlockPos())) {
+                entity.discard();
+            }
+        }
 
         for (int i = -2; i < 3; i++) {
             for (int j = -2; j < 3; j++) {

@@ -11,6 +11,7 @@ from smoke import (BACKPACK, HAND, MAID, TestClients, client_session, entity_dat
                    inventory_count, prepare_server, require, server, verify)
 
 TASK = '"fabric:attachments"."touhou_little_maid:task".task_id'
+FAVOR = '"fabric:attachments"."touhou_little_maid:stats".favorability'
 HIVE = '10 80 8'
 FULL = 'beehive[honey_level=5]'
 EMPTY = 'beehive[honey_level=0]'
@@ -87,6 +88,23 @@ def damage(game, item, value):
 def reset_pos(game, pos='9.1 80 8.5', meal=2400):
     game.command(f'tp {MAID} {pos} 0 0', 'Teleported')
     merge(game, f'NoAI:0b,Motion:[0d,0d,0d],FavorabilityManagerCounter:{{WorkMeal:{meal}}}')
+
+
+def enable_test_rewards(work):
+    config = work / 'server/config'
+    config.mkdir(exist_ok=True)
+    (config / 'touhoulittlemaid-liequan-server.toml').write_text(
+        '[ActivityRewards]\nMaidActivityIntervalSeconds = 3600\nMaidActivityPowerChance = 0\nMaidActivityFavorChance = 100\n')
+
+
+def favorability(game, maid=MAID):
+    # The default stats attachment is lazy on a newly spawned maid.
+    return int(entity_data_for(game, maid, FAVOR)) if match(game, f'data entity {maid} {FAVOR}') else 0
+
+
+def check_rewards(game, before, expected):
+    actual = favorability(game) - before
+    require(actual == expected, f'Expected +{expected} favorability, got +{actual}')
 
 
 def honey(game):
@@ -212,6 +230,7 @@ def feed_animal(game):
 
 
 def feed(game):
+    favor = favorability(game)
     game.command('effect give TlmTest hunger 3 200 true', 'Applied effect')
     tick(game, 100)
     before = int(entity_data_for(game, 'TlmTest', 'foodLevel'))
@@ -227,6 +246,7 @@ def feed(game):
                 and int(entity_data_for(game, 'TlmTest', 'foodLevel')) == before
                 and not match(game, 'data entity TlmTest active_effects[{id:"minecraft:weakness"}]'),
                 f'Owner was fed a non-consumable or harmful stack: {stack}')
+        check_rewards(game, favor, 0)
     equip(game, 'bread')
     reset_pos(game, '8.5 80 9.2')
     tick(game, 140)
@@ -236,7 +256,15 @@ def feed(game):
     report(f'PASS: rejected missing consumable and harmful effect; owner ate one plain bread, food level {before} -> {after}')
 
 
+def check_drink_drops(game, drink_item, container):
+    # Chickens on the terrain below the test platform can lay eggs during a tick sprint.
+    for item in (drink_item, container):
+        selector = f'@e[type=item,nbt={{Item:{{id:"minecraft:{item}"}}}}]'
+        require(not match(game, 'entity ' + selector), f'Unexpected dropped {item} after feeding')
+
+
 def selective_milk(game):
+    favor = favorability(game)
     # Forge used isCurativeItem. In 26.2, the actual stack's remove_effects decides what milk can cure.
     game.command('effect give TlmTest saturation 1 10 true', 'Applied effect')
     tick(game, 30)
@@ -253,17 +281,19 @@ def selective_milk(game):
         tick(game, 100)
         should_cure = target == 'weakness'
         require(match(game, weakness) != should_cure and match(game, speed), f'Wrong effect after {target} milk')
+        check_rewards(game, favor, int(should_cure))
         expected = 'bucket' if should_cure else 'milk_bucket'
-        slot = 'MaidInventory.stacks[0]' if should_cure else 'equipment.mainhand'
-        require(entity_data(game, slot + '.id') == f'"minecraft:{expected}"', 'Wrong milk remainder')
+        require(entity_data(game, 'equipment.mainhand.id') == f'"minecraft:{expected}"', 'Wrong milk remainder')
         check_items(game, milk_bucket=int(not should_cure), bucket=int(should_cure))
         require(inventory_count(game, 'minecraft:bucket') == 0, 'Duplicated bucket in player inventory')
+        check_drink_drops(game, 'milk_bucket', 'bucket')
     check_items(game, milk_bucket=0, bucket=1)
     game.command('effect clear TlmTest minecraft:speed', 'Removed effect')
     report('PASS: poison-only milk untouched; weakness-only milk cured weakness, retained speed and one bucket')
 
 
 def drink(game, drink_item, ailment, container, amount, in_bag=False):
+    favor = favorability(game)
     game.command('effect give TlmTest saturation 1 10 true', 'Applied effect')
     tick(game, 30)
     require(entity_data_for(game, 'TlmTest', 'foodLevel') == '20', 'Owner should be full')
@@ -274,6 +304,7 @@ def drink(game, drink_item, ailment, container, amount, in_bag=False):
     reset_pos(game, '8.5 80 9.2')
     tick(game, 80)
     check_items(game, **{drink_item: amount, container: 0})
+    check_rewards(game, favor, 0)
     game.command(f'effect give TlmTest {ailment} 30 0 true', 'Applied effect')
     effect = 'data entity TlmTest active_effects[{id:"minecraft:' + ailment + '"}]'
     require(match(game, effect), 'Missing initial effect: ' + ailment)
@@ -282,11 +313,14 @@ def drink(game, drink_item, ailment, container, amount, in_bag=False):
     require(not match(game, effect), 'Effect not cured: ' + ailment)
     player = inventory_count(game, 'minecraft:' + container)
     require(player == 0, f'{ailment} cured; duplicate owner {container} count: {player}')
-    # Feeding extracts a single portion. The remainder is returned to the maid, backpack first.
+    # WorkGrip returns a single hand-held drink's container to the same hand. A remaining
+    # stack takes precedence in that hand, so its empty bottle goes into the first free slot.
     check_items(game, **{drink_item: amount - 1, container: 1})
-    slot = 'MaidInventory.stacks[1]' if in_bag else 'MaidInventory.stacks[0]'
+    slot = 'equipment.mainhand'
+    if in_bag or amount > 1:
+        slot = 'MaidInventory.stacks[1]' if in_bag else 'MaidInventory.stacks[0]'
     require(entity_data(game, slot + '.id') == f'"minecraft:{container}"', 'Feed remainder misplaced')
-    require(not match(game, 'entity @e[type=item]'), 'Unexpected item drop after feeding')
+    check_drink_drops(game, drink_item, container)
     if amount > 1:
         require(entity_data(game, 'equipment.mainhand.id') == f'"minecraft:{drink_item}"', 'Remaining drink moved')
     if in_bag:
@@ -326,7 +360,8 @@ def fishing(game):
     game.command('tp TlmTest 6.5 80 11.5 180 20', 'Teleported')
     entity_data(game, 'Health')
     merge(game, 'Health:100f')
-    require(not match(game, 'entity @e[type=item]'), 'Fishing area already contains drops')
+    nearby = '@e[type=item,x=9.5,y=80,z=8.5,distance=..12,limit=1]'
+    require(not match(game, 'entity ' + nearby), 'Fishing area already contains drops')
     equip(game, 'fishing_rod')
     reset_pos(game, '8.5 80 8.5')
     chair = '@e[type=touhou_little_maid:chair,tag=subject,limit=1]'
@@ -352,13 +387,14 @@ def fishing(game):
     if 'offhand:' in hands or 'id: ' in bag:
         loot = bag if 'id: ' in bag else entity_data(game, 'equipment.offhand')
     else:
-        require(match(game, 'entity @e[type=item]'), 'No fishing loot')
-        loot = entity_data_for(game, '@e[type=item,limit=1]', 'Item')
+        require(match(game, 'entity ' + nearby), 'No fishing loot')
+        loot = entity_data_for(game, nearby, 'Item')
     require(sitting(game, 'chair'), 'Lost chair while fishing')
     report(f'PASS: chair, cast, retrieve, rod durability and loot: {loot[:100]}')
 
 
-def board_games(game, client):
+def board_games(game, client, play_rewards):
+    favor = favorability(game)
     game.command(f'tp {MAID} 10.3 80 8.5', 'Teleported')
     game.command('tick unfreeze', 'The game is running normally')
     game.command(HAND + 'touhou_little_maid:gomoku', 'Replaced a slot')
@@ -379,6 +415,8 @@ def board_games(game, client):
     require(game.command(board + 'SitId', read)[1] == entity_data_for(game, seat, 'UUID'), 'Wrong seat UUID')
     tick(game, 100)
     require(sitting(game, 'sit'), 'Maid left board before player move')
+    # The original two-point seat bonus is independent of playing a move.
+    check_rewards(game, favor, 2)
     game.command('tick unfreeze', 'The game is running normally')
     client.send('PLAY_BOARD')
     client.expect('TLM_TEST gomoku 2', 20)
@@ -390,6 +428,7 @@ def board_games(game, client):
     require(0 <= x < 15 and 0 <= y < 15 and color == 2, f'Invalid AI reply: {x},{y},{color}')
     require(game.command(board + 'ChessData[112]', read)[1] == '1b' and
             game.command(board + f'ChessData[{15 * x + y}]', read)[1] == '2b', 'Expected one stone each')
+    check_rewards(game, favor, 2 + int(play_rewards))
     report('PASS: Gomoku placed from hand, maid seated, owner played black, AI replied white, turn returned')
 
 
@@ -404,6 +443,7 @@ def idle(game, client):
 
 
 def torch(game):
+    favor = favorability(game)
     game.command('fill -2 85 -2 18 85 18 stone', 'Successfully filled')
     pack(game, '{count:4,id:"minecraft:torch"}')
     reset_pos(game)
@@ -412,6 +452,7 @@ def torch(game):
     removed = game.command('fill -2 80 -2 18 80 18 air replace torch',
                            r'Successfully filled (\d+) block|No blocks were filled')[1]
     require(removed and int(removed) + left == 4, f'Placed {removed}, left {left} torches')
+    check_rewards(game, favor, 1)
     report(f'PASS: placed {removed} torches, {left} remaining')
 
 
@@ -673,7 +714,7 @@ def select(game, client, task):
     require(entity_data(game, TASK) == f'"touhou_little_maid:{task}"', 'Client/server task mismatch')
 
 
-def exercise(game, client, cases):
+def exercise(game, client, cases, *, play_rewards=True):
     game.command(HAND + 'minecraft:cake', 'Replaced a slot')
     tick(game, 40)
     client.expect('TLM_TEST tamed')
@@ -693,6 +734,10 @@ def exercise(game, client, cases):
         elif case in MELEE_HITS:
             task = 'attack'
         select(game, client, task)
+        # Each case starts a fresh observation window on the same fixture. Never reset between its actions.
+        if play_rewards:
+            merge(game, 'FavorabilityManagerCounter:{ActivityReward:0}')
+        favor = favorability(game)
         try:
             if case in WORK:
                 WORK[case](game)
@@ -701,7 +746,7 @@ def exercise(game, client, cases):
             elif case in DRINKS:
                 drink(game, *DRINKS[case])
             elif case == 'board_games':
-                board_games(game, client)
+                board_games(game, client, play_rewards)
             elif case == 'idle':
                 idle(game, client)
             elif case in CROPS:
@@ -712,6 +757,14 @@ def exercise(game, client, cases):
                 melee_hit(game, *MELEE_HITS[case])
             else:
                 combat(game, task, case)
+            if task == 'idle':
+                check_rewards(game, favor, int(play_rewards))
+            elif task in ('feed', 'feed_animal', 'extinguishing', 'attack', 'fishing', 'shears', 'farm', 'melon',
+                          'snow', 'sugar_cane', 'grass', 'cocoa'):
+                check_rewards(game, favor, 1)
+            elif case in ENCHANTED_GOHEI or case in ('crossbow_last', 'crossbow_loaded', 'crossbow_empty'):
+                check_rewards(game, favor, 0)
+            print('REWARDS', case, favor, '->', favorability(game))
             require(entity_data(game, TASK) == f'"touhou_little_maid:{task}"', 'Task changed during test')
         except ValueError as error:
             failures.append(f'{case}: {error}')
@@ -727,6 +780,7 @@ def run():
     require(all(case in CASES for case in cases), 'Unknown test case')
     artifact = verify()
     work, port, cp = prepare_server(artifact, 'tasks-')
+    enable_test_rewards(work)
     with (work / 'checks.log').open('x', buffering=1) as output, redirect_stdout(output):
         print('SHA-256:', hashlib.sha256(artifact.read_bytes()).hexdigest())
         with TestClients() as clients, server(work, cp, 'server', port, clients=clients) as game:

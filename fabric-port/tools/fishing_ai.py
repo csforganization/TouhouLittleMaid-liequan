@@ -5,7 +5,7 @@ from zipfile import ZipFile
 from menu_smoke import OWNER
 from smoke import GAME, entity_data_for, prepare_entity_chunk, prepare_server, require, server, verify
 from storage_transfer import count
-from task_smoke import match, tick
+from task_smoke import enable_test_rewards, favorability, match, tick
 
 
 def install_table(directory):
@@ -49,6 +49,7 @@ def spawn(game, x, tag):
 
 def run():
     work, port, cp = prepare_server(verify(), 'tasks-')
+    enable_test_rewards(work)
     install_table(work / 'server')
     pairs = [(8, 'open_pool', 'emerald'), (24, 'blocked_pool', 'cod')]
     ids = {}
@@ -69,6 +70,7 @@ def run():
                 for x, tag, _ in pairs:
                     hook = f'@e[type=touhou_little_maid:fishing_hook,x={x}.5,y=79.5,z=8.5,distance=..1.5,limit=1]'
                     require(match(game, 'entity ' + hook), 'No cast at center of ' + tag)
+                    require(favorability(game, f'@e[tag={tag},limit=1]') == 0, 'Rewarded before reeling in ' + tag)
                     print('CAST', tag, entity_data_for(game, hook, 'Pos'))
                 tick(game, 900)
             require(not match(game, 'entity @e[type=touhou_little_maid:fishing_hook]'), 'Hook left after rod broke')
@@ -77,6 +79,7 @@ def run():
                 uid = entity_data_for(game, maid, 'UUID')
                 require(ids.setdefault(tag, uid) == uid and entity_data_for(game, maid, 'Owner') == OWNER, 'Wrong pair')
                 require(not match(game, f'data entity {maid} equipment.mainhand'), 'Rod did not break')
+                require(favorability(game, maid) == 1, 'Expected exactly one reward for catching a fish')
                 item_selector = f'@e[type=item,x={x-4}.5,y=80,z=8.5,distance=..4,limit=1]'
                 require(match(game, 'entity ' + item_selector), 'Missing drop at ' + tag)
                 stack = entity_data_for(game, item_selector, 'Item')

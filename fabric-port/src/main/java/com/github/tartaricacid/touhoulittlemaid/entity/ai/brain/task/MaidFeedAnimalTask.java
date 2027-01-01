@@ -70,7 +70,7 @@ public class MaidFeedAnimalTask extends MaidChoreTask {
                         || !animal.isFood(held) || reachedLimit(getEntities(maid), maid, maxAnimalCount.getAsInt())) return held;
                 animal.setInLove(null);
                 WorkHand.swing(maid, InteractionHand.MAIN_HAND);
-                afterAction();
+                afterAction(maid);
                 if (maid.getOwner() instanceof ServerPlayer serverPlayer) {
                     InitTrigger.MAID_EVENT.trigger(serverPlayer, TriggerType.MAID_FEED_ANIMAL);
                 }

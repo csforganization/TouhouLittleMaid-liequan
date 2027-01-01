@@ -57,7 +57,7 @@ final class AdminField extends TooltipListEntry<Object> {
         this.explanation = switch (field.group()) {
             case "games" -> text(field.key().equals("hanetsuki_fair") ? "hanetsuki_fair_hint" : "reward_hint");
             case "tasks", "baubles" -> text("op." + field.group() + "_hint");
-            default -> text(field.key() + "_hint");
+            default -> field.hint();
         };
         search = (field.key() + " " + field.label().getString() + " " + text(field.group()).getString()
                 + " " + text("op.tab." + field.group()).getString()
@@ -129,7 +129,9 @@ final class AdminField extends TooltipListEntry<Object> {
     void adjust(int sign) {
         double step = switch (field.key()) {
             case "quick_charge", "maid_quick_charge", "gohei_spread" -> 0.25;
-            case "power", "correction", "maid_correction_rate" -> 0.01;
+            case "power", "correction", "maid_correction_rate", "activity_power_min", "activity_power_max",
+                 "maid.replace_allay_percent", "misc.maid_fairy_power_point", "misc.player_death_loss_power_point",
+                 "misc.shrine_lamp_effect_cost" -> 0.01;
             case "side_damage", "speedy", "maid_speed", "maid_inaccuracy", "maid_speedy", "maid_multishot_damage" -> 0.05;
             case "damage", "magic_damage", "maid_damage", "maid_magic_damage", "power_limit" -> 0.5;
             default -> 1;
@@ -174,11 +176,23 @@ final class AdminField extends TooltipListEntry<Object> {
             return BuiltInRegistries.ITEM.getOptional(Identifier.parse(key.substring(8))).orElse(Items.BARRIER).getDefaultInstance();
         }
         return (switch (key) {
+            case "maid.maid_work_range", "maid.maid_non_home_range" -> Items.COMPASS;
+            case "maid.maid_idle_range", "maid.maid_sleep_range" -> InitItems.WHITE_MAID_BED;
+            case "maid.bow_range" -> Items.BOW;
+            case "maid.cross_bow_range" -> Items.CROSSBOW;
+            case "maid.danmaku_range" -> InitItems.SANAE_GOHEI;
+            case "maid.trident_range" -> Items.TRIDENT;
+            case "maid.feed_animal_max_number" -> Items.WHEAT;
+            case "misc.maid_fairy_power_point", "misc.player_death_loss_power_point" -> InitItems.POWER_POINT;
             case "hats" -> InitItems.SCARLET_CHEF_HAT;
             case "tank_interval" -> InitItems.IBUKI_GOURD;
             case "furnace_interval" -> InitItems.MINI_HAKKERO;
             case "lunch_bag" -> Items.BUNDLE;
-            case "power", "auto_power", "power_limit" -> InitItems.POWER_POINT;
+            case "power", "auto_power", "power_limit", "activity_power_chance", "activity_power_min", "activity_power_max" -> InitItems.POWER_POINT;
+            case "activity_favor_chance", "activity_favor_min", "activity_favor_max" -> Items.POPPY;
+            case "activity_work" -> Items.IRON_HOE;
+            case "activity_play" -> Items.SNOWBALL;
+            case "mend_with_stored_xp", "mend_min", "mend_max" -> Items.ANVIL;
             case "gohei" -> InitItems.HAKUREI_GOHEI;
             case "gohei_offhand" -> InitItems.SANAE_GOHEI;
             case "attack_hostile", "hostile" -> Items.ZOMBIE_HEAD;
@@ -192,7 +206,7 @@ final class AdminField extends TooltipListEntry<Object> {
             case "maid_large_bullets" -> Items.FIRE_CHARGE;
             case "maid_single_angle", "maid_small_angle", "maid_large_angle" -> Items.COMPASS;
             case "maid_lifetime" -> Items.REPEATER;
-            case "interval", "cooking_interval", "maid_interval" -> Items.CLOCK;
+            case "interval", "cooking_interval", "maid_interval", "mend_interval", "activity_interval" -> Items.CLOCK;
             case "cooking_random" -> Items.RABBIT_FOOT;
             case "range", "maid_range" -> Items.SPYGLASS;
             case "gohei_spread", "maid_inaccuracy" -> Items.TARGET;
@@ -207,7 +221,7 @@ final class AdminField extends TooltipListEntry<Object> {
             case "chess_maid", "chess_player" -> InitItems.WCHESS;
             case "hanetsuki_maid", "hanetsuki_player" -> Items.FEATHER;
             case "hanetsuki_fair" -> Items.LEATHER_BOOTS;
-            default -> Items.EXPERIENCE_BOTTLE;
+            default -> field.group().equals("global") ? Items.BOOK : Items.EXPERIENCE_BOTTLE;
         }).getDefaultInstance();
     }
 

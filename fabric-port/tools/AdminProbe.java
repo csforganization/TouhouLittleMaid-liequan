@@ -96,6 +96,13 @@ class AdminProbe implements SessionProbe.Scenario {
             String target = pending.substring(6);
             var selected = buttons.stream().filter(b -> b.visible && b.active && b.getMessage().getString().startsWith(target)).findFirst();
             if (selected.isEmpty()) return;
+            if (pending.startsWith("PANEL ") && screen instanceof MultiButtonDialogScreen) {
+                // Each vanilla dialog button sends a command. Match the connection's normal command pacing
+                // so deop exercises the permission check, including after a long sequence of edits.
+                long now = mc.level.getGameTime();
+                if (now < nextCommandTick) return;
+                nextCommandTick = now + 21;
+            }
             System.out.println("TLM_PANEL buttons " + labels);
             if (pending.startsWith("PANEL ")) selected.get().onPress(new MouseButtonInfo(0, 0));
             System.out.println("TLM_ADMIN done " + pending);

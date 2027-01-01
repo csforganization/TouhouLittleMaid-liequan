@@ -55,7 +55,8 @@ public class TaskIdle implements IMaidTask {
     private boolean canSnowballFight(EntityMaid maid) {
         Level world = maid.level();
         BlockPos pos = maid.blockPosition();
-        return !maid.isBegging() && world.getBlockState(pos).is(Blocks.SNOW) && world.getBiome(pos).value().coldEnoughToSnow(pos, world.getSeaLevel());
+        return world.getBlockState(pos).is(Blocks.SNOW) && MaidSnowballTargetTask.canPlay(maid)
+                && world.getBiome(pos).value().coldEnoughToSnow(pos, world.getSeaLevel());
     }
 
     private Optional<? extends LivingEntity> findFirstValidSnowballTarget(EntityMaid maid) {

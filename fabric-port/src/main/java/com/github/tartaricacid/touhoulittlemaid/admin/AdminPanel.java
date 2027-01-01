@@ -3,8 +3,8 @@ package com.github.tartaricacid.touhoulittlemaid.admin;
 import com.github.tartaricacid.touhoulittlemaid.network.message.AdminEditPackage;
 import com.github.tartaricacid.touhoulittlemaid.network.message.AdminSettingsPackage;
 import com.github.tartaricacid.touhoulittlemaid.network.message.MaidBrowserPackage;
+import com.github.tartaricacid.touhoulittlemaid.util.GameModeUtil;
 import net.fabricmc.fabric.api.networking.v1.ServerPlayNetworking;
-import net.minecraft.commands.Commands;
 import net.minecraft.ChatFormatting;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.chat.Component;
@@ -27,7 +27,7 @@ public final class AdminPanel {
     private static final Map<ServerPlayer, Page> OPEN = new WeakHashMap<>();
 
     static boolean allowed(ServerPlayer player) {
-        return player.isAlive() && Commands.hasPermission(Commands.LEVEL_GAMEMASTERS).test(player.createCommandSourceStack());
+        return player.isAlive() && GameModeUtil.canEditServerSettings(player);
     }
 
     public static int open(ServerPlayer player) {
@@ -103,7 +103,11 @@ public final class AdminPanel {
         var page = new MaidPanel(text(group), true);
         var fields = AdminSettings.fields().stream().filter(field -> field.group().equals(group)).toList();
         // 两个女仆页按弹型、射击参数和附魔分段，三个弹道修正项始终在同一页。
-        int size = group.equals("maid_gohei") || group.equals("maid_enchants") ? 8 : PAGE;
+        int size = switch (group) {
+            case "maid_gohei", "maid_enchants" -> 8;
+            case "rules" -> 11;
+            default -> PAGE;
+        };
         if (group.equals("maid_enchants")) page.message(text("op.maid_requires_enchant"));
         fields.stream().skip(start).limit(size).forEach(field -> {
             double old = field.current();
@@ -123,6 +127,7 @@ public final class AdminPanel {
     private static void change(ServerPlayer player, AdminSettings.Field field, double old, double value) {
         var change = Map.of(field.key(), value);
         if (!AdminSettings.validGroupSizes(change)) player.sendSystemMessage(text("op.maid_thresholds"));
+        else if (!AdminSettings.validRewardRanges(change)) player.sendSystemMessage(text("op.activity_bounds"));
         else if (!AdminSettings.save(Map.of(field.key(), old), change)) player.sendSystemMessage(text("conflict"));
     }
 
@@ -148,12 +153,13 @@ public final class AdminPanel {
         boolean showHint = switch (field.key()) {
             case "quick_charge", "gohei_spread", "damage", "magic_damage", "side_damage",
                  "power_limit", "cooking_interval", "cooking_random" -> true;
-            default -> field.group().equals("maid_gohei") || field.group().equals("maid_enchants");
+            default -> field.group().equals("global") || field.key().startsWith("activity_") || field.key().startsWith("mend_")
+                    || field.group().equals("maid_gohei") || field.group().equals("maid_enchants");
         };
-        if (showHint) page.message(text(field.key() + "_hint"));
+        if (showHint) page.message(field.hint());
         if (powerLimit && value < original) page.message(text("op.power_reduce", display(field, value)).withStyle(ChatFormatting.RED));
         for (double step : new double[]{0.001, 0.01, 0.1, 1, 10, 100, 1000}) {
-            if (field.integer() && step < 1 || step > field.max()) continue;
+            if (field.integer() && step < 1 || field.activityPower() && step < 0.01 || step > field.max()) continue;
             for (double delta : new double[]{-step, step}) {
                 page.button(Component.literal(delta > 0 ? "+" : "").append(display(field, delta)), p -> {
                     double next = Math.round((value + delta) * 1_000_000) / 1_000_000.0;

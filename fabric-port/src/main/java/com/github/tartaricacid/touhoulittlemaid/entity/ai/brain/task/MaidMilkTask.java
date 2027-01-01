@@ -51,7 +51,7 @@ public class MaidMilkTask extends MaidChoreTask {
                     if (!stillNear(worldIn, maid, cow) || cow.isBaby()) return held;
                     maid.playSound(SoundEvents.COW_MILK, 1.0F, 1.0F);
                     WorkHand.swing(maid, InteractionHand.MAIN_HAND);
-                    afterAction();
+                    afterAction(maid);
                     return new ItemStack(Items.MILK_BUCKET);
                 });
                 return;

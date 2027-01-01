@@ -1,5 +1,6 @@
 package dev.liequan.smoke;
 
+import com.github.tartaricacid.touhoulittlemaid.config.ServerConfig;
 import com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.MaidSchedule;
 import com.github.tartaricacid.touhoulittlemaid.entity.passive.EntityMaid;
 import com.github.tartaricacid.touhoulittlemaid.entity.task.TaskFeedAnimal;
@@ -33,12 +34,14 @@ import java.util.UUID;
 /** Observe full, autonomous runs instead of calling the task or moving a maid into range. */
 public final class ChoreSequenceProbe implements DedicatedServerModInitializer {
     private static final int N = 4;
+    private static final int INTERVAL_SECONDS = 3;
     private static boolean handoff;
     private final List<Worker> crew = new ArrayList<>();
     private int chunks;
 
     private static final class Worker extends EntityMaid {
         private final List<Integer> times = new ArrayList<>();
+        private final List<Integer> rolls = new ArrayList<>();
         private final List<Animal> herd = new ArrayList<>();
         private final HashSet<Animal> fed = new HashSet<>();
         private final int kind;
@@ -52,6 +55,7 @@ public final class ChoreSequenceProbe implements DedicatedServerModInitializer {
         @Override
         public void tick() {
             super.tick();
+            wrongTool |= getFavorability() != rolls.size();
             if (equippedMainHand().is(supply)) {
                 prepared++;
                 wrongTool |= getMainHandItem() != equippedMainHand() || equippedMainHand().getCount() != 1
@@ -69,7 +73,7 @@ public final class ChoreSequenceProbe implements DedicatedServerModInitializer {
                 }
             } else prepared = 0;
             if (interrupted > 0 && tickCount > interrupted && tickCount <= interrupted + 40) {
-                wrongTool |= !times.isEmpty() || !equippedMainHand().is(Items.CLOCK)
+                wrongTool |= getFavorability() != 0 || !times.isEmpty() || !equippedMainHand().is(Items.CLOCK)
                         || getItemManager().holdingWorkItem() || getTask() != TaskManager.getIdleTask()
                         || getMaidInv().copyToList().stream().filter(s -> s.is(supply)).mapToInt(ItemStack::getCount).sum()
                         != (kind == 2 ? 1 : N) || getTaskInv().copyToList().stream().anyMatch(s -> !s.isEmpty());
@@ -98,6 +102,7 @@ public final class ChoreSequenceProbe implements DedicatedServerModInitializer {
                 wrongTool |= fed.size() != times.size() + 1;
             }
             times.add(tickCount);
+            if (rolls.isEmpty() || tickCount - rolls.getLast() >= INTERVAL_SECONDS * 20) rolls.add(tickCount);
             System.out.println("TLM_PROBE chore " + kind + " t=" + tickCount + " holding=" + item + " at=" + position());
             super.swing(arm);
         }
@@ -117,6 +122,7 @@ public final class ChoreSequenceProbe implements DedicatedServerModInitializer {
             snapTo(from.getX() + .5, from.getY(), from.getZ() + .5, -90, 0);
             setOwnerReference(EntityReference.of(new UUID(175, 901)));
             setTame(true, false);
+            setFavorability(0);
             setInvulnerable(true);
             setSchedule(MaidSchedule.ALL);
             getSchedulePos().changeHomeMode(this, true);
@@ -163,8 +169,9 @@ public final class ChoreSequenceProbe implements DedicatedServerModInitializer {
                         .getValue(BeehiveBlock.HONEY_LEVEL) == 0;
             }
             System.out.println("TLM_PROBE sequence " + kind + " times=" + times + " gaps=" + gaps + " wrong=" + wrongTool
-                    + " prep=" + durations + " result=" + bag + " valid=" + ok);
-            return ok && !wrongTool && (interrupted > 0) == handoff && getTaskInv().copyToList().stream().allMatch(ItemStack::isEmpty) && times.size() == N && getMainHandItem().is(Items.CLOCK)
+                    + " prep=" + durations + " result=" + bag + " valid=" + ok + " rolls=" + rolls + " favor=" + getFavorability());
+            return ok && !wrongTool && getFavorability() == rolls.size() && (interrupted > 0) == handoff
+                    && getTaskInv().copyToList().stream().allMatch(ItemStack::isEmpty) && times.size() == N && getMainHandItem().is(Items.CLOCK)
                     && getOffhandItem().is(Items.SHIELD) && gaps.stream().allMatch(g -> g >= 5 && g <= 100)
                     && new HashSet<>(gaps).size() >= 2;
         }
@@ -178,6 +185,9 @@ public final class ChoreSequenceProbe implements DedicatedServerModInitializer {
                     try {
                         var level = ctx.getSource().getLevel();
                         if (!stage.equals("finish")) {
+                            ServerConfig.ACTIVITY_POWER_CHANCE.set(0);
+                            ServerConfig.ACTIVITY_FAVOR_CHANCE.set(100);
+                            ServerConfig.ACTIVITY_INTERVAL.set(INTERVAL_SECONDS);
                             handoff = stage.equals("switch");
                             chunks = level.getChunkSource().getLoadedChunksCount();
                             for (int k = 0; k < 4; k++) {

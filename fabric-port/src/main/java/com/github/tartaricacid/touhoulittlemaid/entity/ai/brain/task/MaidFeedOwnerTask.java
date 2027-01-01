@@ -1,5 +1,6 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task;
 
+import com.github.tartaricacid.touhoulittlemaid.api.MaidActivityRewards;
 import com.github.tartaricacid.touhoulittlemaid.advancements.maid.TriggerType;
 import com.github.tartaricacid.touhoulittlemaid.api.task.IFeedTask;
 import com.github.tartaricacid.touhoulittlemaid.entity.backpack.data.WorkInventory;
@@ -102,6 +103,7 @@ public class MaidFeedOwnerTask extends MaidHandTask {
                         || priority == IFeedTask.Priority.LOWEST && player.getHealth() * 2 >= player.getMaxHealth()) return food;
                 if (MealItems.isDrink(food)) nextDrink = gameTimeIn + 600;
                 var result = task.feed(food, player);
+                MaidActivityRewards.onWork(maid);
                 WorkHand.swing(maid, InteractionHand.MAIN_HAND);
                 setNextCheckTickCount(maid.getRandom().nextIntBetweenInclusive(6, 11));
                 if (player instanceof ServerPlayer serverPlayer) {

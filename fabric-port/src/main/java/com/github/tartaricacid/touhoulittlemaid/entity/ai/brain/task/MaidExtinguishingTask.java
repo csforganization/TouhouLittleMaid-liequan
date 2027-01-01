@@ -75,7 +75,7 @@ public class MaidExtinguishingTask extends MaidHandTask {
                 if (!MaidInteraction.visible(maid, target)) return;
             }
             TaskEquipUtil.useTool(maid, stack -> stack.is(InitItems.EXTINGUISHER),
-                    tool -> level.addFreshEntity(new EntityExtinguishingAgent(level, target.position())));
+                    tool -> level.addFreshEntity(new EntityExtinguishingAgent(level, target.position(), maid)));
         });
     }
 }

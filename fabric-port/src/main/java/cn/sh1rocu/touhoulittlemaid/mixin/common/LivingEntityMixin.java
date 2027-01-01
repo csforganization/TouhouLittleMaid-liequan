@@ -1,6 +1,6 @@
 package cn.sh1rocu.touhoulittlemaid.mixin.common;
 
-import cn.sh1rocu.touhoulittlemaid.mixin.accessor.ExperienceOrbAccessor;
+import com.github.tartaricacid.touhoulittlemaid.compat.clumps.ClumpedOrb;
 import com.github.tartaricacid.touhoulittlemaid.compat.kaleidoscope.LunchBagFood;
 import com.github.tartaricacid.touhoulittlemaid.entity.task.meal.MealItems;
 import cn.sh1rocu.touhoulittlemaid.util.neoforge.EventHooks;
@@ -72,7 +72,7 @@ public abstract class LivingEntityMixin extends Entity {
             if (count >= 128) {
                 for (int i = 0; i < 40; i++) {
                     var orb = new ExperienceOrb(level, pos, Vec3.ZERO, value);
-                    ((ExperienceOrbAccessor) orb).tlm$setCount(count / 40 + (i < count % 40 ? 1 : 0));
+                    ClumpedOrb.stack(orb, count / 40 + (i < count % 40 ? 1 : 0));
                     level.addFreshEntity(orb);
                 }
                 total %= value;

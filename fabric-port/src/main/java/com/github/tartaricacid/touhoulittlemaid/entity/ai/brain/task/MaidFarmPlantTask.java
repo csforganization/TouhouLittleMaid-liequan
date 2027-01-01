@@ -1,5 +1,6 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.ai.brain.task;
 
+import com.github.tartaricacid.touhoulittlemaid.api.MaidActivityRewards;
 import com.github.tartaricacid.touhoulittlemaid.advancements.maid.TriggerType;
 import com.github.tartaricacid.touhoulittlemaid.api.task.IFarmTask;
 import com.github.tartaricacid.touhoulittlemaid.compat.kaleidoscope.crop.SickleHarvest;
@@ -104,6 +105,7 @@ public class MaidFarmPlantTask extends MaidHandTask {
                 }
                 // 借工具的工作已经在归还前用正确的手挥动过。
                 if (!WorkHand.busy(maid)) WorkHand.swing(maid, offhand ? InteractionHand.OFF_HAND : InteractionHand.MAIN_HAND);
+                MaidActivityRewards.onWork(maid);
                 nextAction = gameTimeIn + maid.getRandom().nextIntBetweenInclusive(6, 10);
                 if (maid.getOwner() instanceof ServerPlayer serverPlayer) {
                     InitTrigger.MAID_EVENT.trigger(serverPlayer, TriggerType.MAID_FARM);
@@ -152,9 +154,11 @@ public class MaidFarmPlantTask extends MaidHandTask {
             if (!canWork(world, maid, crop) || !MaidBlockTarget.farmInReach(maid, base, task.getCloseEnoughDist())
                     || world.getBlockState(base) != soil || !suitable.test(held)) return held;
             var type = held.getItem();
+            int count = held.getCount();
             var result = task.plant(maid, base, soil, held);
-            if (result.is(type)) return result;
+            if (result.is(type) && result.getCount() >= count) return result;
             WorkHand.swing(maid, InteractionHand.MAIN_HAND);
+            if (original == null) MaidActivityRewards.onWork(maid);
             nextAction = world.getGameTime() + maid.getRandom().nextIntBetweenInclusive(5, 9);
             if (maid.getOwner() instanceof ServerPlayer player) InitTrigger.MAID_EVENT.trigger(player, TriggerType.MAID_FARM);
             return result;

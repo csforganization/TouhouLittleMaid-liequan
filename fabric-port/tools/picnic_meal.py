@@ -1,4 +1,6 @@
-"""Dedicated-only picnic POI, four seats, home meals and TNT, using the released mod alone."""
+"""Dedicated-only picnic POI, four seats, home meals and TNT, using the packaged mod alone."""
+
+import json
 
 from menu_smoke import OWNER
 from picnic_smoke import BASKET, DROPS, advance, count, mat
@@ -16,9 +18,12 @@ DROP = '@e[type=minecraft:item,limit=1]'
 
 def pad(game):
     base = '{CenterPos:' + CENTER
+    # Placed baskets can keep the initial container in components even after the maids have eaten.
+    components = ('components:{"minecraft:custom_name":"Meal basket","minecraft:custom_data":{LQPicnicTest:207},'
+                  '"minecraft:repair_cost":9,"minecraft:container":[{slot:8,item:' + FOOD + '}]}')
     game.command('fill 6 80 6 10 80 10 ' + PAD + '[part=side]' + base + '}', 'Successfully filled 25 block')
-    game.command('setblock 8 80 8 ' + PAD + '[part=center]' + base + ',StorageItem:{stacks:[' + '{},' * 8 +
-                 FOOD + ']}}', 'Changed the block')
+    game.command('setblock 8 80 8 ' + PAD + '[part=center]' + base + ',' + components +
+                 ',StorageItem:{stacks:[' + '{},' * 8 + FOOD + ']}}', 'Changed the block')
     require(mat(game) == {8: ('apple', 11)}, 'Missing tagged food at 8')
 
 
@@ -81,13 +86,23 @@ def seating(game):
     return ids, mounted
 
 
-def returned(game):
-    require(count(game, DROPS) == 1 and count(game, SEATS) == 0 and count(game, MAIDS) == 5, 'Bad removal')
+def check_drop(game, contents):
+    require(count(game, DROPS) == 1, 'Expected one basket and no loose food')
     stack = entity_data_for(game, DROP, 'Item')
-    print('AFTER TNT', stack)
-    require(BASKET in stack and 'minecraft:container' in stack and stack.count('slot: ') == 1 and 'slot: 8' in stack
-            and 'picnic: 42' in stack and 'count: 7, id: "minecraft:apple"' in stack, 'Wrong leftovers')
-    return entity_data_for(game, DROP, 'UUID'), stack
+    print('PICNIC DROP', stack)
+    # Match NBT by key: mods can change the order in which compound fields are printed.
+    expected = {'id': BASKET, 'count': 1, 'components': {'minecraft:custom_name': 'Meal basket',
+                'minecraft:custom_data': {'LQPicnicTest': 207}, 'minecraft:container': contents}}
+    require(match(game, f'data entity {DROP} Item' + json.dumps(expected)) and 'minecraft:repair_cost' not in stack
+            and not match(game, f'data entity {DROP} Item.components."minecraft:container"[{len(contents)}]'),
+            'Wrong returned basket: ' + stack)
+    return entity_data_for(game, DROP, 'UUID')
+
+
+def returned(game):
+    require(count(game, SEATS) == 0 and count(game, MAIDS) == 5, 'Bad removal')
+    return check_drop(game, [{'slot': 8, 'item': {'id': 'minecraft:apple', 'count': 7,
+                                                'components': {'minecraft:custom_data': {'picnic': 42}}}}])
 
 
 def run():
@@ -123,6 +138,11 @@ def run():
             original = rides[uid]
             require(original[:2] == (seat, favor) and meal < original[2] and sit < original[3], 'Meal replayed')
         print('PASS: four live mount pairs, positions, favor and decreasing cooldowns across reload')
+        stored = game.command('data get block 8 80 8 components', r'has the following block data: (.*)')[1]
+        require('Meal basket' in stored and 'LQPicnicTest: 207' in stored and 'minecraft:repair_cost' in stored
+                and match(game, 'data block 8 80 8 components."minecraft:container"[{slot:8,item:' + FOOD + '}]'),
+                'Missing original components: ' + stored)
+        print('ORIGINAL COMPONENTS', stored)
         blast(game, '8.5 80.1 8.5')
         drop = returned(game)
     with server(work, cp, 'after-blast', port) as game:

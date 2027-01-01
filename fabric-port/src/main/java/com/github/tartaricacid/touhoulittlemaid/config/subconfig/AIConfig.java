@@ -26,9 +26,9 @@ public class AIConfig {
     public static ModConfigSpec.ConfigValue<String> STT_PROXY_ADDRESS;
 
     public static void init(ModConfigSpec.Builder builder) {
-        builder.push("ai");
+        builder.translation(TRANSLATE_KEY).push("ai");
 
-        builder.comment("Whether or not to enable the AI LLM feature").translation(translateKey("llm_enabled"));
+        builder.comment("Whether or not to enable the AI LLM feature").translation(translateKey("llm_enable"));
         LLM_ENABLED = builder.define("LLMEnabled", true);
 
         builder.comment("Whether to automatically generate the maid's settings");
@@ -43,7 +43,7 @@ public class AIConfig {
         builder.comment("The maximum tokens that a player can use").translation(translateKey("max_tokens_per_player"));
         MAX_TOKENS_PER_PLAYER = builder.defineInRange("MaxTokensPerPlayer", Integer.MAX_VALUE, 1, Integer.MAX_VALUE);
 
-        builder.comment("Whether or not to enable the TTS feature").translation(translateKey("tts_enabled"));
+        builder.comment("Whether or not to enable the TTS feature").translation(translateKey("tts_enable"));
         TTS_ENABLED = builder.define("TTSEnabled", true);
 
         builder.comment("The TTS language you intend to use, will be overridden by the maid's settings").translation(translateKey("tts_language"));
@@ -52,7 +52,7 @@ public class AIConfig {
         builder.comment("TTS Proxy Address, such as 127.0.0.1:1080, empty is no proxy, SOCKS proxies are not supported").translation(translateKey("tts_proxy_address"));
         TTS_PROXY_ADDRESS = builder.define("TTSProxyAddress", "");
 
-        builder.comment("Whether or not to enable the STT feature").translation(translateKey("stt_enabled"));
+        builder.comment("Whether or not to enable the STT feature").translation(translateKey("stt_enable"));
         STT_ENABLED = builder.define("STTEnabled", true);
 
         builder.comment("STT Type, currently support player2 app or aliyun").translation(translateKey("stt_type"));

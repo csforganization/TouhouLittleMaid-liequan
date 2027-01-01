@@ -40,13 +40,13 @@ import static com.github.tartaricacid.touhoulittlemaid.client.gui.admin.AdminUi.
 
 /** 保留 Cloth 的分组条目、保存回调和放弃确认，用洌泉的页签和控件布局。 */
 public final class AdminConfigScreen extends AbstractConfigScreen {
-    private static final List<String> GROUPS = List.of("rules", "player_gohei", "player_enchants", "maid_gohei",
+    private static final List<String> GROUPS = List.of("rules", "global", "player_gohei", "player_enchants", "maid_gohei",
             "maid_enchants", "games", "tasks", "baubles");
-    private static final List<String> GENERAL_TABS = List.of("rules", "games", "tasks", "baubles");
+    private static final List<String> GENERAL_TABS = List.of("rules", "global", "games", "tasks", "baubles");
     private static final List<String> GOHEI_TABS = List.of("player_gohei", "player_enchants", "maid_gohei", "maid_enchants");
     private static final List<String> MAID_PREVIEW = List.of("maid_group_fire", "maid_bullets", "maid_multishot", "maid_interval",
             "maid_small_at", "maid_small_bullets", "maid_large_at", "maid_large_bullets");
-    private static final Item[] ICONS = {InitItems.SCARLET_CHEF_HAT, InitItems.HAKUREI_GOHEI, Items.ENCHANTED_BOOK,
+    private static final Item[] ICONS = {InitItems.SCARLET_CHEF_HAT, Items.BOOK, InitItems.HAKUREI_GOHEI, Items.ENCHANTED_BOOK,
             InitItems.SANAE_GOHEI, Items.ENCHANTED_BOOK, InitItems.GOMOKU, Items.IRON_HOE, InitItems.ULTRAMARINE_ORB_ELIXIR};
     private final Map<Component, List<AbstractConfigEntry<?>>> categories = new LinkedHashMap<>();
     private final Map<String, AdminField> fields = new LinkedHashMap<>();
@@ -144,9 +144,18 @@ public final class AdminConfigScreen extends AbstractConfigScreen {
     }
 
     private AdminField thresholdError() {
-        var small = fields.get("maid_small_at");
-        var large = fields.get("maid_large_at");
-        if (small == null || large == null || !small.valid() || !large.valid() || small.number() < large.number()) return null;
+        var error = rangeError("maid_small_at", "maid_large_at", true);
+        if (error == null) error = rangeError("mend_min", "mend_max", false);
+        if (error == null) error = rangeError("activity_power_min", "activity_power_max", false);
+        if (error == null) error = rangeError("activity_favor_min", "activity_favor_max", false);
+        return error;
+    }
+
+    private AdminField rangeError(String first, String last, boolean strict) {
+        var small = fields.get(first);
+        var large = fields.get(last);
+        if (small == null || large == null || !small.valid() || !large.valid()) return null;
+        if (strict ? small.number() < large.number() : small.number() <= large.number()) return null;
         return small.isEdited() && !large.isEdited() ? small : large;
     }
 
@@ -224,7 +233,7 @@ public final class AdminConfigScreen extends AbstractConfigScreen {
             boolean icon = allIcons || weaponIcons && GOHEI_TABS.contains(tab);
             int extra = spare * (i + 1) / tabs.size() - spare * i / tabs.size();
             int width = font.width(name) + 6 + (icon ? 19 : 0) + extra;
-            var btn = key(x, y, width, 21, name, () -> group(index))
+            var btn = key(x, y, width, 19, name, () -> group(index))
                     .tip(text(tab)).selected(() -> !filtered() && selectedCategoryIndex == index);
             if (icon) btn.icon(ICONS[index].getDefaultInstance());
             x += width + 2;
@@ -263,22 +272,28 @@ public final class AdminConfigScreen extends AbstractConfigScreen {
         if (w >= 370) manage.button.icon(InitItems.SERVANT_BELL.getDefaultInstance());
         else manage.button.icon(ItemStack.EMPTY);
         addRenderableWidget(manage.button);
-        summaryY = top + 60;
+        summaryY = top + 53;
         if (tabWidth(GROUPS) <= span + 2) {
-            tabs(GROUPS, top + 35, span);
+            tabs(GROUPS, top + 32, span);
         } else {
-            tabs(GENERAL_TABS, top + 35, span);
-            tabs(GOHEI_TABS, top + 58, span);
-            summaryY += 23;
+            tabs(GENERAL_TABS, top + 32, span);
+            tabs(GOHEI_TABS, top + 53, span);
+            summaryY = top + 75;
         }
         columns = catalog() && w >= 388 ? 2 : 1;
-        int available = bottom - (summaryY + 22);
+        // 底栏的两条分隔线位于按钮上方 6 像素。表格留出这一段，末行不再盖住分隔线。
+        int available = bottom - 6 - (summaryY + 22);
         boolean rules = selectedGroup().equals("rules") && !filtered();
         int fit = available / Math.max(1, matches.size());
         // 18 像素高的按钮至少留 2 像素行距。较矮窗口自动分页。
         if (catalog()) rowHeight = 25;
         else rowHeight = Math.clamp(fit, 20, rules ? 42 : 23);
         lines = Math.max(1, available / rowHeight);
+        // 常用尺寸下把全部存量修补参数留在同一页，工作与游戏奖励从下一页开始。
+        if ((rules || selectedGroup().equals("global") && !filtered()) && lines >= 11) {
+            lines = 11;
+            rowHeight = available / lines;
+        }
         if (!filtered() && !matches.isEmpty() && (selectedGroup().equals("maid_gohei") || selectedGroup().equals("maid_enchants"))) {
             // 基础参数按 8 项分组，附魔页的三个弹道修正项放在一起。
             if (matches.size() <= lines) lines = matches.size();
@@ -434,7 +449,7 @@ public final class AdminConfigScreen extends AbstractConfigScreen {
         var power = fields.get("power_limit");
         if (error != null) {
             summaryColor = RED;
-            summary = error == thresholdError() ? text("op.maid_thresholds")
+            summary = error == thresholdError() ? text(error.field.group().equals("rules") ? "op.activity_bounds" : "op.maid_thresholds")
                     : error.qualifiedLabel.copy().append("  ·  ").append(error.bounds());
             issues.tip(summary);
         } else if (power != null && power.number() < power.initial) {

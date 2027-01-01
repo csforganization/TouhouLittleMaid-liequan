@@ -18,10 +18,11 @@ import java.util.SortedMap;
 public class GlobalAIIntegration {
     private static final String DEFAULT_LANGUAGE = "en_us";
 
-    public static void aiChat(ConfigBuilder root, ConfigEntryBuilder entryBuilder) {
+    public static void aiChat(ConfigBuilder root, ConfigEntryBuilder entryBuilder, boolean remote) {
         ConfigCategory aiChat = root.getOrCreateCategory(Component.translatable("config.touhou_little_maid.global_ai"));
-        llmConfig(entryBuilder, aiChat);
-        ttsConfig(entryBuilder, aiChat);
+        if (remote) aiChat.addEntry(entryBuilder.startTextDescription(Component.translatable("config.touhou_little_maid.local_settings_notice")).build());
+        llmConfig(entryBuilder, aiChat, remote);
+        if (!remote) ttsConfig(entryBuilder, aiChat);
         sttConfig(entryBuilder, aiChat);
     }
 
@@ -101,7 +102,7 @@ public class GlobalAIIntegration {
         aiChat.addEntry(builder.build());
     }
 
-    private static void llmConfig(ConfigEntryBuilder entryBuilder, ConfigCategory aiChat) {
+    private static void llmConfig(ConfigEntryBuilder entryBuilder, ConfigCategory aiChat, boolean remote) {
         SubCategoryBuilder builder = entryBuilder.startSubCategory(Component.translatable("config.touhou_little_maid.global_ai.llm"));
         builder.setExpanded(true);
 
@@ -111,6 +112,12 @@ public class GlobalAIIntegration {
                     AIConfig.LLM_ENABLED.set(s);
                     AIConfig.LLM_ENABLED.save();
                 }).build());
+
+        // 联机时保留本机的聊天按键开关，不展示服务端的代理、角色生成和用量策略。
+        if (remote) {
+            aiChat.addEntry(builder.build());
+            return;
+        }
 
         builder.add(entryBuilder.startBooleanToggle(Component.translatable("config.touhou_little_maid.global_ai.auto_gen_setting_enabled"), AIConfig.AUTO_GEN_SETTING_ENABLED.get())
                 .setDefaultValue(true).setTooltip(Component.translatable("config.touhou_little_maid.global_ai.auto_gen_setting_enabled.tooltip"))

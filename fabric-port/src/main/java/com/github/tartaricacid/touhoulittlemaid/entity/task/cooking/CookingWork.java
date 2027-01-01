@@ -1,5 +1,6 @@
 package com.github.tartaricacid.touhoulittlemaid.entity.task.cooking;
 
+import com.github.tartaricacid.touhoulittlemaid.api.MaidActivityRewards;
 import cn.sh1rocu.touhoulittlemaid.util.transfer.ItemUtil;
 import cn.sh1rocu.touhoulittlemaid.util.transfer.SafeItemStacks;
 import com.github.tartaricacid.touhoulittlemaid.TouhouLittleMaid;
@@ -994,7 +995,7 @@ public final class CookingWork {
                     cursor--;
                 }
             }
-            case DONE -> {
+            case DONE, CLEARED -> {
                 idle = false;
                 boolean prepared = !job.recipe.equals(job.goal);
                 finish(level, maid, slot, prepared ? PREPARING : FINISHED, prepared ? 5 : 15);
@@ -1019,7 +1020,12 @@ public final class CookingWork {
             }
         }
         switch (result) {
-            case PROGRESS, STIRRED, ADDED, LOADED, SEALED, PLACED, TAPPED, BOTTLED, SERVED, DONE -> acted(level, maid, book, slot);
+            // 只上报实际完成的厨具操作。等火候、缺料、靠近厨具和尝试跳起都不算。
+            case PROGRESS, STIRRED, ADDED, LOADED, SEALED, PLACED, TAPPED, BOTTLED, SERVED, DONE -> {
+                acted(level, maid, book, slot);
+                MaidActivityRewards.onWork(maid);
+            }
+            case CLEARED -> acted(level, maid, book, slot);
             default -> { }
         }
         return true;
@@ -1324,6 +1330,7 @@ public final class CookingWork {
     static Kitchen.Action collect(ServerLevel level, EntityMaid maid, BlockEntity station, Kitchen.Dish dish) {
         var lease = CLAIMS.get(station);
         if (lease == null || lease.drops.isEmpty() || !lease.maid.equals(maid.getUUID())) return Kitchen.Action.ABORT;
+        boolean collected = false;
         for (var it = lease.drops.iterator(); it.hasNext();) {
             if (level.getEntity(it.next()) instanceof ItemEntity drop && drop.isAlive() && drop.getOwner() == null
                     && (dish.kind() == Kitchen.Kind.MILL || drop.getItem().is(dish.result().getItem()))
@@ -1335,12 +1342,13 @@ public final class CookingWork {
                         drop.setDefaultPickUpDelay();
                         return Kitchen.Action.FULL;
                     }
+                    collected = true;
                     hand.swing();
                 }
             }
             it.remove();
         }
-        return Kitchen.Action.DONE;
+        return collected ? Kitchen.Action.DONE : Kitchen.Action.CLEARED;
     }
 
     // 原单件工单仍可继续。仅单槽计划允许成叠，恢复前在 matchesPlan 中复核实际厨具类型。

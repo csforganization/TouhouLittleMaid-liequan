@@ -38,6 +38,9 @@ public final class HanetsukiProbe implements DedicatedServerModInitializer {
     private static final AABB COURT = new AABB(-6, 72, -6, 22, 92, 22);
     private EntityMaid east, west, loser;
     private int serves, hits, saved, previous;
+    private int rallyReturns, previousRally;
+    private long westReady, eastReady;
+    private int westRewards, eastRewards;
     private String fault;
     private static final int SLOPE_TRIALS = 32;
     private boolean slopes;
@@ -85,12 +88,17 @@ public final class HanetsukiProbe implements DedicatedServerModInitializer {
                                 else fairTick = 0;
                             } else if ("start".equals(step)) {
                                 check(ServerConfig.HANETSUKI_FAIR.get(), "fair must be on by default");
+                                ServerConfig.ACTIVITY_FAVOR_CHANCE.set(100);
+                                ServerConfig.ACTIVITY_POWER_CHANCE.set(0);
                                 Match.HANETSUKI_MAID.enabled.set(false);
                                 west = player(level, 4);
                                 east = player(level, 11);
+                                west.setTame(true, false);
+                                east.setTame(true, false);
                                 ItemsUtil.setStackInSlot(west.getMaidInv(), 0, item("hane"));
                             } else if ("enable".equals(step)) {
                                 check(serves == 0 && count(west) == 1, "disabled");
+                                check(west.getFavorability() == 0 && east.getFavorability() == 0, "reward before serve");
                                 check(HanetsukiGame.playing(east) && HanetsukiGame.playing(west), "task");
                                 Match.HANETSUKI_MAID.enabled.set(true);
                             } else if ("check".equals(step)) {
@@ -98,6 +106,9 @@ public final class HanetsukiProbe implements DedicatedServerModInitializer {
                                 System.out.println("HANE stats " + serves + "/" + hits + "/" + saved + " XP " + xp
                                         + " positions " + west.position() + " " + east.position());
                                 check(serves >= 2 && hits >= 3 && saved > 0 && xp > 0 && xp <= serves, "rallies");
+                                System.out.println("HANE rewards serves=" + serves + " returns=" + rallyReturns
+                                        + " favor=" + west.getFavorability() + "+" + east.getFavorability());
+                                check(west.getFavorability() > 0 && east.getFavorability() > 0, "missing play reward");
                                 east.discard();
                                 west.discard();
                                 level.getEntitiesOfClass(HaneEntity.class, COURT).forEach(HaneEntity::discard);
@@ -620,11 +631,25 @@ public final class HanetsukiProbe implements DedicatedServerModInitializer {
         check(total == 1, "ball count " + total + " at " + level.getGameTime());
         if (!balls.isEmpty()) {
             var ball = balls.getFirst();
-            if (previous != ball.getId()) {
+            boolean serve = previous != ball.getId();
+            if (serve) {
                 previous = ball.getId();
+                previousRally = 0;
                 serves++;
                 System.out.println("HANE serve " + serves + " " + ball.getDeltaMovement());
             }
+            if (serve || ball.rally() > previousRally) {
+                long now = level.getGameTime();
+                if (west.getUUID().equals(ball.lastHitter()) && now >= westReady) {
+                    westRewards++;
+                    westReady = now + 1200;
+                } else if (east.getUUID().equals(ball.lastHitter()) && now >= eastReady) {
+                    eastRewards++;
+                    eastReady = now + 1200;
+                }
+            }
+            rallyReturns += ball.rally() - previousRally;
+            previousRally = ball.rally();
             hits = Math.max(hits, ball.rally());
         } else if (!drops.isEmpty()) {
             var drop = drops.getFirst();
@@ -640,5 +665,8 @@ public final class HanetsukiProbe implements DedicatedServerModInitializer {
             saved++;
             loser = null;
         }
+        check(west.getFavorability() == westRewards && east.getFavorability() == eastRewards,
+                "play cooldown mismatch at " + level.getGameTime() + " expected " + westRewards + "+" + eastRewards
+                        + " observed " + west.getFavorability() + "+" + east.getFavorability());
     }
 }

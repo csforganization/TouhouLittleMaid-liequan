@@ -299,7 +299,7 @@ final class KaleidoscopeKitchen implements Kitchen {
                 if (!Kitchen.use(maid, pos, s -> CookingItems.same(plan.getFirst(), s), 1)) return WAIT;
                 return board.hasItemOnBoard() ? ADDED : ABORT;
             }
-            if (!board.hasItemOnBoard()) return DONE;
+            if (!board.hasItemOnBoard()) return CLEARED;
             if (!CookingItems.same(plan.getFirst(), board.getCurrentCutStack())) return ABORT;
             if (!Kitchen.use(maid, pos, dish.tool(), 1)) return NO_TOOL;
             return board.hasItemOnBoard() ? PROGRESS : DONE;
@@ -358,7 +358,7 @@ final class KaleidoscopeKitchen implements Kitchen {
                     if (pot.hasLid()) {
                         if (CookingItems.checkSpace(maid, new ItemStack(ModItems.STOCKPOT_LID), null, 0) == FULL) return FULL;
                         Kitchen.use(maid, pos, null, 0);
-                        return PROGRESS;
+                        return pot.hasLid() ? WAIT : PROGRESS;
                     }
                     var space = CookingItems.checkSpace(maid, pot.getResult().copyWithCount(1), dish.carrier(), 1);
                     if (space != DONE) return space;

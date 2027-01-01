@@ -51,6 +51,8 @@
     "common.ServerPlayerGameModeMixin",
     "common.ShulkerBulletMixin",
     "common.ThrowableProjectileMixin",
+    "common.WitherBossMixin",
+    "compat.clumps.ClumpedOrbMixin",
     "compat.farmersdelight.StoveBlockEntityMixin",
     "compat.improvedmobs.EventHandlerMixin",
     "compat.kaleidoscope_cookery.MillstoneBlockEntityMixin",

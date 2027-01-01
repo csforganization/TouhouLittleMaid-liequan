@@ -56,6 +56,8 @@ def field(game):
         require(minimum <= count <= 4, f'Unexpected {item} count: {count}')
     block(game, '12 80 11', 'farmersdelight:apple_pie[bites=1]')
     game.command(f'tlm maid {FARMER} no_ai true', 'no AI to true')
+    require(entity_data_for(game, FARMER, '"fabric:attachments"."touhou_little_maid:stats".favorability') == '1',
+            'Expected a single work reward for harvesting the three-part rice')
     game.command(f'tp {FARMER} 8.5 80 8.5 0 0', 'Teleported')
     game.command(f'tlm maid {MAID} no_ai true', 'no AI to true')
     game.command(f'tp {MAID} 12.5 80 12.5', 'Teleported')
@@ -110,7 +112,7 @@ def check_jade(game, client):
             game.command(f'data merge entity {FARMER} {{Invulnerable:{int(flag)}b}}', 'Modified entity data')
         text = client.expect(rf'TLM_COMPAT frame={frame} immune={str(flag).lower()} Jade (.*)$')[1]
         require(('无敌' in text) == flag and '模式：农场' in text and '日程表：工作' in text
-                and '好感度等级：0' in text and '还需要64点来升级' in text, text)
+                and '好感度等级：0' in text and '还需要63点来升级' in text, text)
         require(entity_data_for(game, FARMER, 'UUID') == identity
                 and entity_data_for(game, FARMER, 'Invulnerable') == f'{int(flag)}b', 'Changed target or flag')
         require((client.cwd / 'screenshots' / (frame + '.png')).is_file(), f'Missing {frame} screenshot')
@@ -124,6 +126,11 @@ def run():
     artifact = verify()
     common = () if args.menu_only else COMMON
     work, port, cp = prepare_server(artifact, 'compat-', common)
+    if not args.menu_only:
+        config = work / 'server/config'
+        config.mkdir(exist_ok=True)
+        (config / 'touhoulittlemaid-liequan-server.toml').write_text(
+            '[ActivityRewards]\nMaidActivityPowerChance = 0\nMaidActivityFavorChance = 100\n')
     with server(work, cp, 'server-compat', port) as game:
         game.command('forceload add 0 0', 'to be force loaded')
         game.command('tick sprint 100', 'Sprint completed')

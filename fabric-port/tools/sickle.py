@@ -21,7 +21,8 @@ def check(game):
     for command, stage in [('reload', 'tags'), ('datapack disable "file/test_sickle"', 'release')]:
         game.command(command, r'Loaded \d+ advancements')
         require(game.command('tlm_sickle_' + stage, r'TLM_PROBE (PASS|FAIL).*')[1] == 'PASS', 'Tags ' + stage)
-    print('PASS real sickle, wear, sweep, cooldown, break, both hands, Home, Follow, player control and dynamic crop tags')
+    print('PASS real sickle, wear, one reward per 25-crop sweep, cooldown, break, both hands, Home, Follow, '
+          'player control and dynamic crop tags')
 
 
 if __name__ == '__main__':

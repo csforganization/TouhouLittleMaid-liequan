@@ -29,6 +29,11 @@ public class MixinPlugin implements IMixinConfigPlugin {
         if (mixinClassName.endsWith(".FabricPackOutputMixin")) {
             return System.getProperty("fabric-api.datagen") != null;
         }
+        if (mixinClassName.endsWith(".ClumpedOrbMixin")) {
+            return FabricLoader.getInstance().getModContainer("clumps")
+                    .map(mod -> mod.getMetadata().getVersion().getFriendlyString().equals("26.2.1"))
+                    .orElse(false);
+        }
         if (mixinClassName.endsWith(".WaterCauldronTapBehaviorMixin")) {
             return FabricLoader.getInstance().isModLoaded("kaleidoscope_tavern")
                     && FabricLoader.getInstance().isModLoaded("kaleidoscope_cookery");
